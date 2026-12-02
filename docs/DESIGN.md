@@ -308,12 +308,50 @@ each deleted more code than it gained.
 | | Content | Proof |
 |---|---|---|
 | M0 | Attribute spike | done: `spikes/user-attributes/` |
-| M1 | `sfx_cook` + `sfxc` + package + JSON dump; SPIR-V only | golden JSON for fixtures; error tests for each cook-time check |
+| M1 | `sfx_cook` + `sfxc` + package + JSON dump; SPIR-V only | done: `tests/golden/`, `tests/errors/` (see §10.1) |
 | M2 | `sfx` runtime + `sfx_vk`; headless render test | offscreen capture matches reference under validation layers |
 | M3 | MSL + `sfx_mtl`; gamegui migration | gamegui Vulkan and Metal screenshots unchanged |
 | M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted |
 | M5 | Hot reload; fxforge migration | edit-reload test in the editor's `--input` harness |
 | M6 | Public release | CI on macOS, Linux (lavapipe), Windows; docs; examples |
+
+### 10.1 M1 as built
+
+- `shaders/sfx.slang` declares the attributes; `include/sfx/package.h` is the
+  format (`SFXP` v1: a header of string/range records, then 4-byte aligned
+  record sections; stage code is stored once per distinct byte content).
+- `sfxc effect.slang [-o pkg] [--json file|-] [--depfile file]`;
+  `sfxc --dump pkg` prints any package as JSON.
+- Code is SPIR-V 1.3, one composite link per pass. Every binding the code
+  declares is checked against what reflection reported (SFX900 if not), and
+  per-stage use comes from the code, so unused bindings are not marked.
+- Matrices use Slang's default layout. Entry-point `uniform` parameters are
+  rejected (SFX202); `UI*` annotations on resources are ignored for now (only
+  uniform fields carry them).
+- Error codes, each with a fixture in `tests/errors/`:
+
+| Code | Check |
+|---|---|
+| SFX000 | source cannot be read |
+| SFX001 | unknown attribute (Slang E31000 made an error) |
+| SFX002 | Slang compile error |
+| SFX101 | no `[Pass]` entry point |
+| SFX102 | graphics pass without a vertex stage |
+| SFX103 | two entry points for one stage of a pass |
+| SFX104 | compute mixed with graphics stages |
+| SFX105 | stages of a pass state the same thing differently |
+| SFX106 | attribute or pass given twice |
+| SFX107 | render state on a compute pass |
+| SFX108 | blend/write mask for a target the pass does not write |
+| SFX111 | attribute argument out of range |
+| SFX112 | empty technique or pass name |
+| SFX201 | loose global uniform |
+| SFX202 | entry-point uniform parameter |
+| SFX203 | push constants over 128 bytes |
+| SFX204 | over 16 samplers in a stage |
+| SFX205 | more than one push-constant block |
+| SFX206 | unsupported stage or resource type |
+| SFX900 | internal: reflection and code disagree |
 
 ## 11. Testing
 

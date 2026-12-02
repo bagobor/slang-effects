@@ -1,0 +1,294 @@
+{
+  "format": "sfx-package",
+  "version": 1,
+  "source": "basic.slang",
+  "targets": [
+    "spirv"
+  ],
+  "techniques": [
+    {
+      "name": "lit",
+      "passes": [
+        {
+          "name": "main",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "litVS"
+            },
+            {
+              "stage": "fragment",
+              "target": "spirv",
+              "entryPoint": "litPS"
+            }
+          ],
+          "colorTargets": 1,
+          "state": {
+            "targets": [
+              {
+                "blend": true,
+                "srcColor": "One",
+                "dstColor": "OneMinusSrcAlpha",
+                "colorOp": "Add",
+                "srcAlpha": "One",
+                "dstAlpha": "OneMinusSrcAlpha",
+                "alphaOp": "Add",
+                "writeMask": 15
+              }
+            ],
+            "depthTest": true,
+            "depthCompare": "LessEqual",
+            "depthWrite": false,
+            "cull": "None",
+            "frontFace": "CounterClockwise",
+            "topology": "TriangleList",
+            "stated": [
+              "blend0",
+              "depth",
+              "cull"
+            ]
+          },
+          "vertexInputs": [
+            {
+              "name": "v.position",
+              "semantic": "POSITION",
+              "semanticIndex": 0,
+              "location": 0,
+              "type": "float32",
+              "components": 3
+            },
+            {
+              "name": "v.normal",
+              "semantic": "NORMAL",
+              "semanticIndex": 0,
+              "location": 1,
+              "type": "float32",
+              "components": 3
+            },
+            {
+              "name": "v.uv",
+              "semantic": "TEXCOORD",
+              "semanticIndex": 0,
+              "location": 2,
+              "type": "float32",
+              "components": 2
+            }
+          ],
+          "bindings": [
+            {
+              "name": "frame",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "vertex",
+              "block": "frame"
+            },
+            {
+              "name": "material",
+              "set": 1,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "vertex|fragment",
+              "block": "material"
+            },
+            {
+              "name": "material.baseColor",
+              "set": 1,
+              "binding": 1,
+              "kind": "SampledTexture",
+              "stages": "fragment",
+              "block": "material"
+            },
+            {
+              "name": "material.linearSampler",
+              "set": 1,
+              "binding": 2,
+              "kind": "Sampler",
+              "stages": "fragment",
+              "block": "material"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "shadow",
+      "passes": [
+        {
+          "name": "main",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "litVS"
+            }
+          ],
+          "colorTargets": 0,
+          "state": {
+            "targets": [
+              {
+                "blend": false,
+                "writeMask": 15
+              }
+            ],
+            "depthTest": true,
+            "depthCompare": "Less",
+            "depthWrite": true,
+            "cull": "Back",
+            "frontFace": "CounterClockwise",
+            "topology": "TriangleList",
+            "stated": []
+          },
+          "vertexInputs": [
+            {
+              "name": "v.position",
+              "semantic": "POSITION",
+              "semanticIndex": 0,
+              "location": 0,
+              "type": "float32",
+              "components": 3
+            },
+            {
+              "name": "v.normal",
+              "semantic": "NORMAL",
+              "semanticIndex": 0,
+              "location": 1,
+              "type": "float32",
+              "components": 3
+            },
+            {
+              "name": "v.uv",
+              "semantic": "TEXCOORD",
+              "semanticIndex": 0,
+              "location": 2,
+              "type": "float32",
+              "components": 2
+            }
+          ],
+          "bindings": [
+            {
+              "name": "frame",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "vertex",
+              "block": "frame"
+            },
+            {
+              "name": "material",
+              "set": 1,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "vertex",
+              "block": "material"
+            },
+            {
+              "name": "material.baseColor",
+              "set": 1,
+              "binding": 1,
+              "kind": "SampledTexture",
+              "stages": "none",
+              "block": "material"
+            },
+            {
+              "name": "material.linearSampler",
+              "set": 1,
+              "binding": 2,
+              "kind": "Sampler",
+              "stages": "none",
+              "block": "material"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "frame",
+      "type": "Frame",
+      "kind": "ParameterBlock",
+      "set": 0,
+      "binding": 0,
+      "size": 80,
+      "fields": [
+        {
+          "name": "viewProj",
+          "type": "float32",
+          "shape": [4, 4],
+          "offset": 0,
+          "size": 64
+        },
+        {
+          "name": "cameraPos",
+          "type": "float32",
+          "shape": [1, 3],
+          "offset": 64,
+          "size": 12
+        },
+        {
+          "name": "time",
+          "type": "float32",
+          "offset": 76,
+          "size": 4
+        }
+      ]
+    },
+    {
+      "name": "material",
+      "type": "Material",
+      "kind": "ParameterBlock",
+      "set": 1,
+      "binding": 0,
+      "size": 48,
+      "fields": [
+        {
+          "name": "glow",
+          "type": "float32",
+          "offset": 0,
+          "size": 4,
+          "annotations": [
+            {
+              "kind": "UIRange",
+              "min": 0,
+              "max": 4
+            },
+            {
+              "kind": "UIName",
+              "text": "Glow"
+            }
+          ]
+        },
+        {
+          "name": "tint",
+          "type": "float32",
+          "shape": [1, 4],
+          "offset": 16,
+          "size": 16,
+          "annotations": [
+            {
+              "kind": "UIColor"
+            },
+            {
+              "kind": "UIGroup",
+              "text": "Surface"
+            }
+          ]
+        },
+        {
+          "name": "uvScale",
+          "type": "float32",
+          "shape": [1, 2],
+          "offset": 32,
+          "size": 8,
+          "annotations": [
+            {
+              "kind": "UIHidden"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

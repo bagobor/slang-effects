@@ -1,0 +1,39 @@
+// sfx_cook: Slang module -> sfx package. Links Slang; runtime code does not
+// need this header.
+#pragma once
+
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace sfx {
+
+struct CookOptions {
+    std::string path;            // source file; also the name in diagnostics
+    std::string source;          // if not empty, compiled instead of reading `path`
+    std::vector<std::string> includeDirs;  // module search paths (sfx.slang's dir is added)
+    std::vector<std::pair<std::string, std::string>> defines;
+    std::string sfxModuleDir;    // where `import sfx;` is found; empty = built-in default
+};
+
+struct Diagnostic {
+    std::string code;     // "SFX105", or "slang" for compiler errors
+    std::string file;
+    int line = 0;         // 1-based, 0 = unknown
+    std::string message;
+};
+
+std::string format(const Diagnostic& d);
+
+struct CookResult {
+    bool ok = false;
+    std::vector<std::byte> package;
+    std::vector<Diagnostic> errors;
+    std::vector<std::string> warnings;       // Slang warnings, as text
+    std::vector<std::string> dependencies;   // files read, for depfiles
+};
+
+CookResult cook(const CookOptions& options);
+
+}  // namespace sfx

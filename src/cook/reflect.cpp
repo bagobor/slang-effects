@@ -1,0 +1,350 @@
+// Slang layout reflection -> package records.
+#include "internal.h"
+
+#include <cctype>
+
+namespace sfx::detail {
+
+using slang::ParameterCategory;
+using SKind = slang::TypeReflection::Kind;
+
+ScalarType scalarOf(slang::TypeReflection* t) {
+    while (t && (t->getKind() == SKind::Vector || t->getKind() == SKind::Matrix || t->getKind() == SKind::Array))
+        t = t->getElementType();
+    if (!t) return ScalarType::None;
+    if (t->getKind() == SKind::Struct) return ScalarType::Struct;
+    using S = slang::TypeReflection::ScalarType;
+    switch (t->getScalarType()) {
+    case S::Bool: return ScalarType::Bool;
+    case S::Int32: return ScalarType::Int32;
+    case S::UInt32: return ScalarType::UInt32;
+    case S::Float32: return ScalarType::Float32;
+    case S::Float16: return ScalarType::Float16;
+    case S::Int16: return ScalarType::Int16;
+    case S::UInt16: return ScalarType::UInt16;
+    case S::Int64: return ScalarType::Int64;
+    case S::UInt64: return ScalarType::UInt64;
+    case S::Float64: return ScalarType::Float64;
+    default: return ScalarType::None;
+    }
+}
+
+namespace {
+
+uint32_t u32(size_t v) { return static_cast<uint32_t>(v); }
+
+const char* nameOr(const char* n, const char* fallback) { return n && *n ? n : fallback; }
+
+bool startsWithNoCase(const char* s, const char* prefix) {
+    if (!s) return false;
+    for (; *prefix; ++s, ++prefix)
+        if (std::toupper(static_cast<unsigned char>(*s)) != *prefix) return false;
+    return true;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- blocks
+
+void Reflector::addAnnotations(slang::VariableReflection* v, FieldRec& f) {
+    f.annotationFirst = u32(b_.annotations.size());
+    if (!v) return;
+    for (unsigned i = 0; i < v->getUserAttributeCount(); ++i) {
+        slang::Attribute* a = v->getUserAttributeByIndex(i);
+        std::string_view n = a->getName();
+        AnnotationRec r;
+        auto text = [&](unsigned arg) {
+            size_t size = 0;
+            const char* s = a->getArgumentValueString(arg, &size);
+            return s ? b_.string(std::string_view(s, size)) : Str{};
+        };
+        auto num = [&](unsigned arg) {
+            float fv = 0;
+            int iv = 0;
+            if (SLANG_SUCCEEDED(a->getArgumentValueFloat(arg, &fv))) return fv;
+            if (SLANG_SUCCEEDED(a->getArgumentValueInt(arg, &iv))) return float(iv);
+            return 0.f;
+        };
+        if (n == "UIRange") {
+            r.kind = AnnotationKind::UIRange;
+            r.a = num(0);
+            r.b = num(1);
+        } else if (n == "UIName") {
+            r.kind = AnnotationKind::UIName;
+            r.text = text(0);
+        } else if (n == "UIColor") {
+            r.kind = AnnotationKind::UIColor;
+        } else if (n == "UIHidden") {
+            r.kind = AnnotationKind::UIHidden;
+        } else if (n == "UIGroup") {
+            r.kind = AnnotationKind::UIGroup;
+            r.text = text(0);
+        } else {
+            continue;
+        }
+        b_.annotations.push_back(r);
+    }
+    f.annotationCount = u32(b_.annotations.size()) - f.annotationFirst;
+}
+
+void Reflector::addFields(slang::TypeLayoutReflection* t, const std::string& prefix, uint32_t base) {
+    for (unsigned i = 0; i < t->getFieldCount(); ++i) {
+        slang::VariableLayoutReflection* fv = t->getFieldByIndex(i);
+        slang::TypeLayoutReflection* ft = fv->getTypeLayout();
+        if (ft->getSize(ParameterCategory::Uniform) == 0) continue;  // resources: bindings, not fields
+        std::string name = prefix + nameOr(fv->getName(), "?");
+        uint32_t offset = base + u32(fv->getOffset(ParameterCategory::Uniform));
+
+        if (ft->getKind() == SKind::Struct) {
+            addFields(ft, name + ".", offset);
+            continue;
+        }
+        FieldRec f;
+        f.offset = offset;
+        f.size = u32(ft->getSize(ParameterCategory::Uniform));
+        slang::TypeLayoutReflection* et = ft;
+        if (ft->getKind() == SKind::Array) {
+            f.arrayCount = u32(ft->getElementCount());
+            f.arrayStride = u32(ft->getElementStride(SLANG_PARAMETER_CATEGORY_UNIFORM));
+            et = ft->getElementTypeLayout();
+        }
+        f.scalar = scalarOf(et->getType());
+        if (et->getKind() == SKind::Vector) {
+            f.cols = u32(et->getType()->getElementCount());
+        } else if (et->getKind() == SKind::Matrix) {
+            f.rows = et->getRowCount();
+            f.cols = et->getColumnCount();
+        }
+        f.name = b_.string(name);
+        addAnnotations(fv->getVariable(), f);
+        b_.fields.push_back(f);
+    }
+}
+
+uint32_t Reflector::block(const std::string& name, slang::TypeLayoutReflection* element, BlockKind kind,
+                          uint32_t set, uint32_t binding) {
+    if (auto it = blockIndex_.find(name); it != blockIndex_.end()) return it->second;
+    BlockRec r;
+    r.name = b_.string(name);
+    r.typeName = b_.string(nameOr(element->getName(), ""));
+    r.kind = kind;
+    r.set = set;
+    r.binding = binding;
+    r.size = u32(element->getSize(ParameterCategory::Uniform));
+    r.fieldFirst = u32(b_.fields.size());
+    if (element->getKind() == SKind::Struct) addFields(element, "", 0);
+    r.fieldCount = u32(b_.fields.size()) - r.fieldFirst;
+    uint32_t index = u32(b_.blocks.size());
+    b_.blocks.push_back(r);
+    blockIndex_[name] = index;
+    return index;
+}
+
+// ---------------------------------------------------------------- resources
+
+bool Reflector::resource(slang::TypeLayoutReflection* t, const std::string& name, uint32_t set, uint32_t binding,
+                         uint32_t blockIdx, PassLayout& out) {
+    BindingRec r;
+    r.set = set;
+    r.binding = binding;
+    r.block = blockIdx;
+    if (t->getKind() == SKind::Array) {
+        r.count = u32(t->getElementCount());
+        t = t->getElementTypeLayout();
+    }
+    switch (t->getKind()) {
+    case SKind::ConstantBuffer: r.kind = BindingKind::UniformBuffer; break;
+    case SKind::SamplerState: r.kind = BindingKind::Sampler; break;
+    case SKind::ShaderStorageBuffer: r.kind = BindingKind::StorageBuffer; break;
+    case SKind::Resource: {
+        unsigned shape = t->getResourceShape();
+        unsigned base = shape & SLANG_RESOURCE_BASE_SHAPE_MASK;
+        bool readOnly = t->getResourceAccess() == SLANG_RESOURCE_ACCESS_READ;
+        if (shape & SLANG_TEXTURE_COMBINED_FLAG) {
+            r.kind = BindingKind::CombinedTextureSampler;
+        } else if (base == SLANG_STRUCTURED_BUFFER || base == SLANG_BYTE_ADDRESS_BUFFER) {
+            r.kind = readOnly ? BindingKind::ReadOnlyStorageBuffer : BindingKind::StorageBuffer;
+        } else if (base >= SLANG_TEXTURE_1D && base <= SLANG_TEXTURE_CUBE) {
+            r.kind = readOnly ? BindingKind::SampledTexture : BindingKind::StorageTexture;
+        } else {
+            ctx_.error(err::Unsupported, ctx_.lineOf(name.substr(name.rfind('.') + 1), false),
+                       "'" + name + "': resource type is not supported yet");
+            return false;
+        }
+        break;
+    }
+    default:
+        ctx_.error(err::Unsupported, ctx_.lineOf(name.substr(name.rfind('.') + 1), false),
+                   "'" + name + "': parameter type is not supported yet");
+        return false;
+    }
+    r.name = b_.string(name);
+    out.bindings.push_back(r);
+    return true;
+}
+
+// Resource members of a block's element struct.
+bool Reflector::resources(slang::TypeLayoutReflection* t, const std::string& prefix, uint32_t set, uint32_t base,
+                          uint32_t blockIdx, PassLayout& out) {
+    bool ok = true;
+    for (unsigned i = 0; i < t->getFieldCount(); ++i) {
+        slang::VariableLayoutReflection* fv = t->getFieldByIndex(i);
+        slang::TypeLayoutReflection* ft = fv->getTypeLayout();
+        if (ft->getSize(ParameterCategory::DescriptorTableSlot) == 0) continue;
+        std::string name = prefix + nameOr(fv->getName(), "?");
+        uint32_t binding = base + u32(fv->getOffset(ParameterCategory::DescriptorTableSlot));
+        if (ft->getKind() == SKind::Struct)
+            ok = resources(ft, name + ".", set, binding, blockIdx, out) && ok;
+        else
+            ok = resource(ft, name, set, binding, blockIdx, out) && ok;
+    }
+    return ok;
+}
+
+bool Reflector::globals(slang::ProgramLayout* layout, PassLayout& out) {
+    bool ok = true;
+    for (unsigned i = 0; i < layout->getParameterCount(); ++i) {
+        slang::VariableLayoutReflection* v = layout->getParameterByIndex(i);
+        slang::TypeLayoutReflection* t = v->getTypeLayout();
+        std::string name = nameOr(v->getName(), "?");
+        auto category = v->getCategory();
+
+        if (t->getKind() == SKind::ParameterBlock) {
+            uint32_t set = u32(v->getOffset(ParameterCategory::SubElementRegisterSpace));
+            slang::VariableLayoutReflection* elementVar = t->getElementVarLayout();
+            slang::TypeLayoutReflection* element = elementVar->getTypeLayout();
+            bool hasUniforms = element->getSize(ParameterCategory::Uniform) > 0;
+            uint32_t uboBinding =
+                hasUniforms ? u32(t->getContainerVarLayout()->getOffset(ParameterCategory::DescriptorTableSlot)) : kNone;
+            uint32_t bi = block(name, element, BlockKind::ParameterBlock, set, uboBinding);
+            if (hasUniforms) {
+                BindingRec r;
+                r.name = b_.string(name);
+                r.set = set;
+                r.binding = uboBinding;
+                r.kind = BindingKind::UniformBuffer;
+                r.block = bi;
+                out.bindings.push_back(r);
+            }
+            uint32_t base = u32(elementVar->getOffset(ParameterCategory::DescriptorTableSlot));
+            ok = resources(element, name + ".", set, base, bi, out) && ok;
+        } else if (category == ParameterCategory::PushConstantBuffer) {
+            slang::TypeLayoutReflection* element = t->getElementTypeLayout();
+            uint32_t bi = block(name, element, BlockKind::PushConstant, kNone, kNone);
+            if (out.pushConstantBlock != kNone) {
+                ctx_.error(err::MultiplePushConstants, ctx_.lineOf(name, false),
+                           "'" + name + "': only one push-constant block is allowed per pass");
+                ok = false;
+            }
+            out.pushConstantBlock = bi;
+            if (b_.blocks[bi].size > kMaxPushConstantBytes) {
+                ctx_.error(err::PushConstantSize, ctx_.lineOf(name, false),
+                           "'" + name + "': push constants are " + std::to_string(b_.blocks[bi].size) +
+                               " bytes; the limit is " + std::to_string(kMaxPushConstantBytes));
+                ok = false;
+            }
+        } else if (t->getKind() == SKind::ConstantBuffer) {
+            uint32_t set = u32(v->getBindingSpace(ParameterCategory::DescriptorTableSlot));
+            uint32_t binding = u32(v->getOffset(ParameterCategory::DescriptorTableSlot));
+            slang::TypeLayoutReflection* element = t->getElementTypeLayout();
+            uint32_t bi = block(name, element, BlockKind::ConstantBuffer, set, binding);
+            BindingRec r;
+            r.name = b_.string(name);
+            r.set = set;
+            r.binding = binding;
+            r.kind = BindingKind::UniformBuffer;
+            r.block = bi;
+            out.bindings.push_back(r);
+        } else if (category == ParameterCategory::Uniform || t->getSize(ParameterCategory::Uniform) > 0) {
+            ctx_.error(err::LooseUniform, ctx_.lineOf(name, false),
+                       "'" + name +
+                           "': global uniforms outside a block are not allowed; put them in a "
+                           "ParameterBlock or ConstantBuffer");
+            ok = false;
+        } else {
+            uint32_t set = u32(v->getBindingSpace(ParameterCategory::DescriptorTableSlot));
+            uint32_t binding = u32(v->getOffset(ParameterCategory::DescriptorTableSlot));
+            ok = resource(t, name, set, binding, kNone, out) && ok;
+        }
+    }
+    return ok;
+}
+
+// ---------------------------------------------------------------- entry points
+
+bool Reflector::entryPointUniforms(slang::EntryPointReflection* ep, int line) {
+    bool ok = true;
+    for (unsigned i = 0; i < ep->getParameterCount(); ++i) {
+        slang::VariableLayoutReflection* v = ep->getParameterByIndex(i);
+        auto c = v->getCategory();
+        if (c == ParameterCategory::Uniform || c == ParameterCategory::PushConstantBuffer ||
+            c == ParameterCategory::DescriptorTableSlot || c == ParameterCategory::Mixed) {
+            ctx_.error(err::EntryPointUniform, line,
+                       std::string("'") + ep->getName() + "': uniform parameter '" + nameOr(v->getName(), "?") +
+                           "' on an entry point; declare it as a global ParameterBlock, ConstantBuffer or "
+                           "push-constant block");
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+void Reflector::varyings(slang::VariableLayoutReflection* v, const std::string& prefix, uint32_t base,
+                         std::vector<VertexInputRec>& out) {
+    slang::TypeLayoutReflection* t = v->getTypeLayout();
+    uint32_t location = base + u32(v->getOffset(ParameterCategory::VaryingInput));
+    if (t->getKind() == SKind::Struct) {
+        for (unsigned i = 0; i < t->getFieldCount(); ++i) {
+            slang::VariableLayoutReflection* f = t->getFieldByIndex(i);
+            varyings(f, prefix + nameOr(f->getName(), "?") + ".", location, out);
+        }
+        return;
+    }
+    if (t->getSize(ParameterCategory::VaryingInput) == 0) return;  // system values
+    std::string name = prefix.substr(0, prefix.size() - 1);
+    VertexInputRec r;
+    r.name = b_.string(name);
+    r.semantic = b_.string(nameOr(v->getSemanticName(), ""));
+    r.semanticIndex = u32(v->getSemanticIndex());
+    r.location = location;
+    r.scalar = scalarOf(t->getType());
+    if (t->getKind() == SKind::Matrix) {
+        // One location per row, as Vulkan lays matrices out.
+        for (unsigned row = 0; row < t->getRowCount(); ++row) {
+            VertexInputRec m = r;
+            m.location = location + row;
+            m.semanticIndex = r.semanticIndex + row;
+            m.components = t->getColumnCount();
+            out.push_back(m);
+        }
+        return;
+    }
+    r.components = t->getKind() == SKind::Vector ? u32(t->getType()->getElementCount()) : 1;
+    out.push_back(r);
+}
+
+void Reflector::vertexInputs(slang::EntryPointReflection* ep, std::vector<VertexInputRec>& out) {
+    for (unsigned i = 0; i < ep->getParameterCount(); ++i) {
+        slang::VariableLayoutReflection* v = ep->getParameterByIndex(i);
+        varyings(v, std::string(nameOr(v->getName(), "?")) + ".", 0, out);
+    }
+}
+
+uint32_t Reflector::colorTargets(slang::EntryPointReflection* ep) {
+    slang::VariableLayoutReflection* result = ep->getResultVarLayout();
+    if (!result) return 0;
+    uint32_t count = 0;
+    auto visit = [&](slang::VariableLayoutReflection* v) {
+        if (startsWithNoCase(v->getSemanticName(), "SV_TARGET"))
+            count = std::max(count, u32(v->getSemanticIndex()) + 1);
+    };
+    slang::TypeLayoutReflection* t = result->getTypeLayout();
+    if (t && t->getKind() == SKind::Struct) {
+        for (unsigned i = 0; i < t->getFieldCount(); ++i) visit(t->getFieldByIndex(i));
+    } else {
+        visit(result);
+    }
+    return count;
+}
+
+}  // namespace sfx::detail

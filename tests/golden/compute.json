@@ -1,0 +1,135 @@
+{
+  "format": "sfx-package",
+  "version": 1,
+  "source": "compute.slang",
+  "targets": [
+    "spirv"
+  ],
+  "techniques": [
+    {
+      "name": "particles",
+      "passes": [
+        {
+          "name": "update",
+          "stages": [
+            {
+              "stage": "compute",
+              "target": "spirv",
+              "entryPoint": "updateCS"
+            }
+          ],
+          "threadGroup": [64, 1, 1],
+          "bindings": [
+            {
+              "name": "sim",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "compute",
+              "block": "sim"
+            },
+            {
+              "name": "sim.particles",
+              "set": 0,
+              "binding": 1,
+              "kind": "StorageBuffer",
+              "stages": "compute",
+              "block": "sim"
+            },
+            {
+              "name": "sim.forces",
+              "set": 0,
+              "binding": 2,
+              "kind": "ReadOnlyStorageBuffer",
+              "stages": "compute",
+              "block": "sim"
+            },
+            {
+              "name": "sim.density",
+              "set": 0,
+              "binding": 3,
+              "kind": "StorageTexture",
+              "stages": "compute",
+              "block": "sim"
+            },
+            {
+              "name": "sim.noise",
+              "set": 0,
+              "binding": 4,
+              "kind": "SampledTexture",
+              "count": 2,
+              "stages": "compute",
+              "block": "sim"
+            },
+            {
+              "name": "sim.noiseSampler",
+              "set": 0,
+              "binding": 5,
+              "kind": "Sampler",
+              "stages": "compute",
+              "block": "sim"
+            }
+          ],
+          "pushConstants": {
+            "block": "step",
+            "stages": "compute"
+          }
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "sim",
+      "type": "Sim",
+      "kind": "ParameterBlock",
+      "set": 0,
+      "binding": 0,
+      "size": 128,
+      "fields": [
+        {
+          "name": "gravity",
+          "type": "float32",
+          "shape": [1, 4],
+          "offset": 0,
+          "size": 16
+        },
+        {
+          "name": "drag",
+          "type": "float32",
+          "offset": 16,
+          "size": 64,
+          "arrayCount": 4,
+          "arrayStride": 16
+        },
+        {
+          "name": "bounds",
+          "type": "float32",
+          "shape": [3, 4],
+          "offset": 80,
+          "size": 48
+        }
+      ]
+    },
+    {
+      "name": "step",
+      "type": "Step",
+      "kind": "PushConstant",
+      "size": 8,
+      "fields": [
+        {
+          "name": "dt",
+          "type": "float32",
+          "offset": 0,
+          "size": 4
+        },
+        {
+          "name": "count",
+          "type": "uint32",
+          "offset": 4,
+          "size": 4
+        }
+      ]
+    }
+  ]
+}

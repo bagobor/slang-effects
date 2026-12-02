@@ -1,0 +1,339 @@
+{
+  "format": "sfx-package",
+  "version": 1,
+  "source": "targets.slang",
+  "targets": [
+    "spirv"
+  ],
+  "techniques": [
+    {
+      "name": "transparent",
+      "passes": [
+        {
+          "name": "accumulate",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "fullscreenVS"
+            },
+            {
+              "stage": "fragment",
+              "target": "spirv",
+              "entryPoint": "accumulatePS"
+            }
+          ],
+          "colorTargets": 2,
+          "state": {
+            "targets": [
+              {
+                "blend": true,
+                "srcColor": "SrcAlpha",
+                "dstColor": "One",
+                "colorOp": "Add",
+                "srcAlpha": "One",
+                "dstAlpha": "One",
+                "alphaOp": "Add",
+                "writeMask": 15
+              },
+              {
+                "blend": true,
+                "srcColor": "Zero",
+                "dstColor": "SrcColor",
+                "colorOp": "Add",
+                "srcAlpha": "Zero",
+                "dstAlpha": "SrcAlpha",
+                "alphaOp": "Max",
+                "writeMask": 7
+              }
+            ],
+            "depthTest": false,
+            "depthWrite": false,
+            "cull": "Back",
+            "frontFace": "CounterClockwise",
+            "topology": "TriangleList",
+            "stated": [
+              "blend0",
+              "blend1",
+              "colorWrite1",
+              "depth"
+            ]
+          },
+          "bindings": [
+            {
+              "name": "passData",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "fragment",
+              "block": "passData"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "presets",
+      "passes": [
+        {
+          "name": "opaque",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "fullscreenVS"
+            },
+            {
+              "stage": "fragment",
+              "target": "spirv",
+              "entryPoint": "opaquePS"
+            }
+          ],
+          "colorTargets": 1,
+          "state": {
+            "targets": [
+              {
+                "blend": false,
+                "writeMask": 15
+              }
+            ],
+            "depthTest": true,
+            "depthCompare": "Less",
+            "depthWrite": true,
+            "cull": "Back",
+            "frontFace": "CounterClockwise",
+            "topology": "TriangleList",
+            "stated": [
+              "blend0"
+            ]
+          },
+          "bindings": [
+            {
+              "name": "passData",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "fragment",
+              "block": "passData"
+            }
+          ]
+        },
+        {
+          "name": "alpha",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "fullscreenVS"
+            },
+            {
+              "stage": "fragment",
+              "target": "spirv",
+              "entryPoint": "alphaPS"
+            }
+          ],
+          "colorTargets": 1,
+          "state": {
+            "targets": [
+              {
+                "blend": true,
+                "srcColor": "SrcAlpha",
+                "dstColor": "OneMinusSrcAlpha",
+                "colorOp": "Add",
+                "srcAlpha": "One",
+                "dstAlpha": "OneMinusSrcAlpha",
+                "alphaOp": "Add",
+                "writeMask": 15
+              }
+            ],
+            "depthTest": true,
+            "depthCompare": "Less",
+            "depthWrite": true,
+            "cull": "Back",
+            "frontFace": "CounterClockwise",
+            "topology": "TriangleList",
+            "stated": [
+              "blend0"
+            ]
+          },
+          "bindings": [
+            {
+              "name": "passData",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "fragment",
+              "block": "passData"
+            }
+          ]
+        },
+        {
+          "name": "premultiplied",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "fullscreenVS"
+            },
+            {
+              "stage": "fragment",
+              "target": "spirv",
+              "entryPoint": "premultipliedPS"
+            }
+          ],
+          "colorTargets": 1,
+          "state": {
+            "targets": [
+              {
+                "blend": true,
+                "srcColor": "One",
+                "dstColor": "OneMinusSrcAlpha",
+                "colorOp": "Add",
+                "srcAlpha": "One",
+                "dstAlpha": "OneMinusSrcAlpha",
+                "alphaOp": "Add",
+                "writeMask": 15
+              }
+            ],
+            "depthTest": true,
+            "depthCompare": "Less",
+            "depthWrite": true,
+            "cull": "Back",
+            "frontFace": "CounterClockwise",
+            "topology": "TriangleList",
+            "stated": [
+              "blend0"
+            ]
+          },
+          "bindings": [
+            {
+              "name": "passData",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "fragment",
+              "block": "passData"
+            }
+          ]
+        },
+        {
+          "name": "additive",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "fullscreenVS"
+            },
+            {
+              "stage": "fragment",
+              "target": "spirv",
+              "entryPoint": "additivePS"
+            }
+          ],
+          "colorTargets": 1,
+          "state": {
+            "targets": [
+              {
+                "blend": true,
+                "srcColor": "SrcAlpha",
+                "dstColor": "One",
+                "colorOp": "Add",
+                "srcAlpha": "One",
+                "dstAlpha": "One",
+                "alphaOp": "Add",
+                "writeMask": 15
+              }
+            ],
+            "depthTest": true,
+            "depthCompare": "Less",
+            "depthWrite": true,
+            "cull": "Back",
+            "frontFace": "CounterClockwise",
+            "topology": "TriangleList",
+            "stated": [
+              "blend0"
+            ]
+          },
+          "bindings": [
+            {
+              "name": "passData",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "fragment",
+              "block": "passData"
+            }
+          ]
+        },
+        {
+          "name": "multiply",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "fullscreenVS"
+            },
+            {
+              "stage": "fragment",
+              "target": "spirv",
+              "entryPoint": "multiplyPS"
+            }
+          ],
+          "colorTargets": 1,
+          "state": {
+            "targets": [
+              {
+                "blend": true,
+                "srcColor": "DstColor",
+                "dstColor": "Zero",
+                "colorOp": "Add",
+                "srcAlpha": "Zero",
+                "dstAlpha": "One",
+                "alphaOp": "Add",
+                "writeMask": 15
+              }
+            ],
+            "depthTest": true,
+            "depthCompare": "Less",
+            "depthWrite": true,
+            "cull": "Back",
+            "frontFace": "CounterClockwise",
+            "topology": "TriangleList",
+            "stated": [
+              "blend0"
+            ]
+          },
+          "bindings": [
+            {
+              "name": "passData",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "fragment",
+              "block": "passData"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "passData",
+      "type": "PassData",
+      "kind": "ConstantBuffer",
+      "set": 0,
+      "binding": 0,
+      "size": 16,
+      "fields": [
+        {
+          "name": "color",
+          "type": "float32",
+          "shape": [1, 4],
+          "offset": 0,
+          "size": 16
+        }
+      ]
+    }
+  ]
+}

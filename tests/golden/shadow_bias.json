@@ -1,0 +1,160 @@
+{
+  "format": "sfx-package",
+  "version": 1,
+  "source": "shadow_bias.slang",
+  "targets": [
+    "spirv"
+  ],
+  "techniques": [
+    {
+      "name": "shadow",
+      "passes": [
+        {
+          "name": "depth",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "shadowVS"
+            }
+          ],
+          "colorTargets": 0,
+          "state": {
+            "targets": [
+              {
+                "blend": false,
+                "writeMask": 15
+              }
+            ],
+            "depthTest": true,
+            "depthCompare": "Less",
+            "depthWrite": true,
+            "depthBiasConstant": 1.25,
+            "depthBiasSlope": 2,
+            "cull": "Front",
+            "frontFace": "CounterClockwise",
+            "topology": "TriangleList",
+            "stated": [
+              "depthBias",
+              "cull"
+            ]
+          },
+          "vertexInputs": [
+            {
+              "name": "p",
+              "semantic": "POSITION",
+              "semanticIndex": 0,
+              "location": 0,
+              "type": "float32",
+              "components": 3
+            }
+          ],
+          "bindings": [
+            {
+              "name": "object",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "vertex",
+              "block": "object"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "debug",
+      "passes": [
+        {
+          "name": "wire",
+          "stages": [
+            {
+              "stage": "vertex",
+              "target": "spirv",
+              "entryPoint": "wireVS"
+            },
+            {
+              "stage": "fragment",
+              "target": "spirv",
+              "entryPoint": "wirePS"
+            }
+          ],
+          "colorTargets": 1,
+          "state": {
+            "targets": [
+              {
+                "blend": false,
+                "writeMask": 15
+              }
+            ],
+            "depthTest": true,
+            "depthCompare": "Less",
+            "depthWrite": true,
+            "cull": "None",
+            "frontFace": "Clockwise",
+            "topology": "LineList",
+            "stated": [
+              "cull",
+              "frontFace",
+              "topology"
+            ]
+          },
+          "vertexInputs": [
+            {
+              "name": "p",
+              "semantic": "POSITION",
+              "semanticIndex": 0,
+              "location": 0,
+              "type": "float32",
+              "components": 3
+            },
+            {
+              "name": "color",
+              "semantic": "COLOR",
+              "semanticIndex": 0,
+              "location": 1,
+              "type": "float32",
+              "components": 4
+            }
+          ],
+          "bindings": [
+            {
+              "name": "object",
+              "set": 0,
+              "binding": 0,
+              "kind": "UniformBuffer",
+              "stages": "vertex",
+              "block": "object"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "blocks": [
+    {
+      "name": "object",
+      "type": "Object",
+      "kind": "ParameterBlock",
+      "set": 0,
+      "binding": 0,
+      "size": 128,
+      "fields": [
+        {
+          "name": "world",
+          "type": "float32",
+          "shape": [4, 4],
+          "offset": 0,
+          "size": 64
+        },
+        {
+          "name": "lightViewProj",
+          "type": "float32",
+          "shape": [4, 4],
+          "offset": 64,
+          "size": 64
+        }
+      ]
+    }
+  ]
+}
