@@ -20,7 +20,7 @@ compiler. Status: early. The design and milestones are in [docs/DESIGN.md](docs/
 | M1 | `sfx_cook` + `sfxc` cooker, `SFXP` package, JSON dump; SPIR-V — done |
 | M2 | `sfx` runtime (`ParamWriter`, `StateOverride`) + `sfx_vk`; headless Vulkan render test under validation — done |
 | M3 | MSL + `sfx_mtl` (argument buffers); headless Metal render test under API validation — done (§10.3) |
-| M4 | WGSL with WebGPU bind group layouts in the package — done (§10.5); vulkan-shadow-demo migration — next |
+| M4 | WGSL with WebGPU bind group layouts in the package — done (§10.5); vsd-render's Vulkan renderer on `sfx::vk`, captures byte-identical — done (§10.6); the demo's web build — next |
 
 ## Build
 
@@ -38,7 +38,8 @@ Options: `SFX_BUILD_COOKER`, `SFX_BUILD_VK`, `SFX_BUILD_MTL`, `SFX_BUILD_TESTS`.
 `SFX_REQUIRE_GPU=1` and `SFX_REQUIRE_VALIDATION=1` make the render tests fail
 instead of skipping when there is no GPU or validation layer.
 `sfxc --target spirv,metal,wgsl` picks the code targets (all three by default);
-`sfxc --extract <dir> <pkg>` writes each stage's code to a file.
+`sfxc --extract <dir> <pkg>` writes each stage's code to a file. `-O<n>` and
+`-matrix-layout-column-major` mean what they mean to slangc.
 
 The WGSL is checked in a browser, by hand:
 

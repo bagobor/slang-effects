@@ -5,7 +5,6 @@
 #include <slang-com-ptr.h>
 
 #include <algorithm>
-
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -787,6 +786,11 @@ CookResult cook(const CookOptions& options) {
         e.value.kind = slang::CompilerOptionValueKind::String;
         e.value.stringValue0 = "31000";
         compilerOptions.push_back(e);
+        e = {};
+        e.name = slang::CompilerOptionName::Optimization;
+        e.value.kind = slang::CompilerOptionValueKind::Int;
+        e.value.intValue0 = std::clamp(options.optimization, 0, 3);
+        compilerOptions.push_back(e);
     }
 
     std::vector<std::string> paths;
@@ -807,6 +811,7 @@ CookResult cook(const CookOptions& options) {
     sd.preprocessorMacroCount = SlangInt(macros.size());
     sd.compilerOptionEntries = compilerOptions.data();
     sd.compilerOptionEntryCount = uint32_t(compilerOptions.size());
+    sd.defaultMatrixLayoutMode = options.columnMajor ? SLANG_MATRIX_LAYOUT_COLUMN_MAJOR : SLANG_MATRIX_LAYOUT_ROW_MAJOR;
 
     std::string moduleName = sourcePath.stem().string();
     if (moduleName.empty()) moduleName = "effect";

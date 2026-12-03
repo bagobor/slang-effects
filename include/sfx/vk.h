@@ -6,8 +6,10 @@
 //
 // Set layouts are per package, not per pass: every pass of a module sees
 // the module's globals at the same set and binding, and each binding's stage
-// flags are the union over all passes. A descriptor set made for one pass
-// therefore binds with every other pass of the same package.
+// flags are the union over all passes. The push constant range is the same
+// for every pass too. A descriptor set made for one pass therefore binds with
+// every other pass of the same package, and stays bound across a switch
+// between their pipelines.
 #pragma once
 
 #include "sfx/package.h"
@@ -65,6 +67,8 @@ struct PipelineDesc {
     uint32_t subpass = 0;
     VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT;
 
+    // Index i is binding i. The pipeline declares only the bindings its
+    // pass's attributes read, so one list can serve every pass.
     std::span<const VertexBinding> vertexBindings;
     std::span<const VertexAttribute> vertexAttributes;
 
@@ -74,7 +78,7 @@ struct PipelineDesc {
 struct PassLayout {
     VkPipelineLayout pipelineLayout = VK_NULL_HANDLE;
     uint32_t setCount = 0;                 // sets 0..setCount-1 in the layout
-    VkShaderStageFlags pushStages = 0;     // pass these to vkCmdPushConstants
+    VkShaderStageFlags pushStages = 0;     // pass these to vkCmdPushConstants (package-wide)
     uint32_t pushSize = 0;
     const BlockRec* pushBlock = nullptr;
 };

@@ -19,6 +19,15 @@ struct CookOptions {
     // SPIR-V is always cooked: its layout is the one every other target is
     // matched to.
     uint32_t targets = 0x7;
+    // Slang optimization level: 0 none, 1 default, 2 high, 3 maximal
+    // (slangc's -O0..-O3).
+    int optimization = 1;
+    // Matrices in buffers are column-major unless a declaration says
+    // otherwise (slangc's -matrix-layout-column-major); row-major by default,
+    // as in Slang. Prefer this to per-member column_major: Slang gives an
+    // array of matrices declared column_major the opposite layout in SPIR-V
+    // from a single one (2026.17).
+    bool columnMajor = false;
 };
 
 struct Diagnostic {

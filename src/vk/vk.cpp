@@ -222,13 +222,26 @@ const PassLayout* Effect::layout(const PassRec& pass) {
 
     PassLayout l;
     l.setCount = uint32_t(sets_.size());
+    // The push range is package-wide, like the set layouts: the stages any
+    // pass reads it from. Every pass then has an identically defined layout,
+    // so a pipeline switch never disturbs bound descriptor sets (Vulkan's
+    // "compatible for set N" also compares push constant ranges). A package
+    // has at most one push block (SFX205).
+    uint32_t pushStages = 0;
+    uint32_t pushBlock = kNone;
+    for (const auto& p : pkg_.passes()) {
+        if (p.pushConstantBlock == kNone) continue;
+        uint32_t stages = p.pushConstantStages;
+        if (!stages)  // not recorded: every stage of that pass
+            for (const auto& s : pkg_.stages(p)) stages |= stageBit(s.stage);
+        pushStages |= stages;
+        pushBlock = p.pushConstantBlock;
+    }
     VkPushConstantRange range{};
-    if (pass.pushConstantBlock != kNone) {
-        l.pushBlock = &pkg_.blocks()[pass.pushConstantBlock];
+    if (pushBlock != kNone) {
+        l.pushBlock = &pkg_.blocks()[pushBlock];
         l.pushSize = l.pushBlock->size[targetIndex(Target::SpirV)];
-        uint32_t passStages = 0;
-        for (const auto& s : pkg_.stages(pass)) passStages |= stageBit(s.stage);
-        l.pushStages = stageFlags(pass.pushConstantStages ? pass.pushConstantStages : passStages);
+        l.pushStages = stageFlags(pushStages);
         range = {l.pushStages, 0, l.pushSize};
     }
     VkPipelineLayoutCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -306,9 +319,14 @@ VkPipeline Effect::graphicsPipeline(const PassRec& pass, const PipelineDesc& des
         }
         attrs.push_back({in.location, found->binding, f, found->offset});
     }
+    // Only the bindings this pass reads: a pipeline that declares one it never
+    // reads leaves the caller wondering whether a buffer must be bound there.
     std::vector<VkVertexInputBindingDescription> binds;
-    for (uint32_t i = 0; i < desc.vertexBindings.size(); ++i)
-        binds.push_back({i, desc.vertexBindings[i].stride, desc.vertexBindings[i].rate});
+    for (uint32_t i = 0; i < desc.vertexBindings.size(); ++i) {
+        bool read = false;
+        for (const auto& a : attrs) read = read || a.binding == i;
+        if (read) binds.push_back({i, desc.vertexBindings[i].stride, desc.vertexBindings[i].rate});
+    }
 
     State st = desc.override ? desc.override->apply(pass.state) : pass.state;
 

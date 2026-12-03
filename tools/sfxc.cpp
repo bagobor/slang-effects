@@ -28,6 +28,9 @@ options:
   -D <name>[=<value>]   preprocessor define
   --depfile <file>      write a Make-style depfile of the files read
   --sfx-dir <dir>       where `import sfx;` is found (default: built in)
+  -O<n>                 Slang optimization level 0-3 (default 1)
+  -matrix-layout-column-major / -matrix-layout-row-major
+                        default layout of matrices in buffers (default row-major)
   --target <list>       code targets, comma-separated: spirv, metal, wgsl
                         (default: all three; spirv is always cooked)
   -h, --help
@@ -88,6 +91,12 @@ int main(int argc, char** argv) {
             std::string d = a == "-D" ? next() : a.substr(2);
             size_t eq = d.find('=');
             opts.defines.emplace_back(d.substr(0, eq), eq == std::string::npos ? "1" : d.substr(eq + 1));
+        } else if (a.size() == 3 && a[0] == '-' && a[1] == 'O' && a[2] >= '0' && a[2] <= '3') {
+            opts.optimization = a[2] - '0';
+        } else if (a == "-matrix-layout-column-major") {
+            opts.columnMajor = true;
+        } else if (a == "-matrix-layout-row-major") {
+            opts.columnMajor = false;
         } else if (a == "--depfile") {
             depfile = next();
         } else if (a == "--sfx-dir") {

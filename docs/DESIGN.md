@@ -312,7 +312,7 @@ each deleted more code than it gained.
 | M1 | `sfx_cook` + `sfxc` + package + JSON dump; SPIR-V only | done: `tests/golden/`, `tests/errors/` (see §10.1) |
 | M2 | `sfx` runtime + `sfx_vk`; headless render test | done: `tests/test_render.cpp` (see §10.2) |
 | M3 | MSL + `sfx_mtl` | headless Metal render matches the Vulkan test's reference; layouts agree across targets |
-| M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted (step 1, WGSL, done: §10.5) |
+| M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted (step 1, WGSL, done: §10.5; step 2, vsd-render, done: §10.6) |
 | M5 | Hot reload; fxforge migration | edit-reload test in the editor's `--input` harness |
 | M6 | Public release | CI on macOS, Linux (lavapipe), Windows; docs; examples |
 
@@ -485,8 +485,8 @@ M4 is three steps, each one landing on its own:
    material `ParameterBlock`s with separate textures and samplers (the
    multiview and no-multiview variants become two cooks of one file with a
    define). `ShaderCatalog`, `ExtractTechniques.cmake` and the state code in
-   `createPipelines` give way to `sfx::vk::Effect`. Waits for vsd-render's
-   open PR 1 (scene draw hook) to merge, since both touch the renderer.
+   `createPipelines` give way to `sfx::vk::Effect`. Stacked on vsd-render's
+   PR 1 (scene draw hook), since both touch the renderer.
 3. **The demo's web build** reads the same `.sfxpkg`: its regexes and its
    `PipelineDesc` go; bind group layouts and pipelines come from the
    package, through a thin `sfx_wgpu` helper (webgpu.h, the subset
@@ -534,6 +534,38 @@ group layouts made only from the package, and draws `scene.slang` with the
 same draws as the Vulkan and Metal tests. In Chromium (Dawn, Metal back end)
 all 30 checks pass and all 4096 pixels match the reference. The page is run
 by hand; a headless browser in CI is for M6.
+
+### 10.6 M4 step 2 as built
+
+vsd-render (branch `sfx-effects`, stacked on its PR 1) cooks `vsd.slang` with
+sfxc and builds every pipeline through `sfx::vk::Effect`. `ShaderCatalog`,
+`ExtractTechniques.cmake`, the `[[vk::binding]]` numbers and the blend, depth,
+cull and write-mask code in `createPipelines` are gone; descriptor writes name
+their binding (`bindingOf("frame.shadowCube")`). Three sets: `frame`,
+`material`, and `shadowPass` (the shadow passes' matrices).
+
+What it changed here:
+
+- The push constant range is package-wide, like the set layouts. Vulkan's
+  "compatible for set N" compares push ranges too, so with per-pass ranges a
+  switch between a pass that reads the push block and one that does not
+  (the shadow pass and the scene pass) disturbed bound sets.
+- A pipeline declares only the vertex bindings its pass's attributes read.
+- `sfxc -O<n>` (default 1, as before) and `-matrix-layout-column-major`.
+  The second is not cosmetic: in Slang 2026.17 `column_major float4x4 m[48]`
+  in a uniform block comes out ColMajor in SPIR-V while a single
+  `column_major float4x4` comes out RowMajor (Slang's swapped naming), so
+  per-member keywords transposed the shadow matrices. The global mode gives
+  both the same layout, as slangc's flag did in vsd-render's old build.
+
+Proof: the demo's 20 deterministic `--frames/--screenshot` captures (shadows
+multiview and not, depth prepass, MSAA 1 and 4, frosted and refraction,
+transparency, textures, material variants, depth of field and its debug view,
+eight lights, the glTF helmet) are byte-identical before and after, and the
+Khronos validation layer reports nothing in strict mode. With package-wide set
+layouts the fragment stage sees 18 sampled images; the renderer refuses a
+device below that instead of failing later (Apple and desktop GPUs are well
+above it; Vulkan only guarantees 16).
 
 ## 11. Testing
 

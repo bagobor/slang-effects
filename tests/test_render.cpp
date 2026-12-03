@@ -451,6 +451,9 @@ TEST_CASE("scene renders as expected under validation") {
     REQUIRE(layout);
     REQUIRE(layout->pushBlock);
     CHECK(fx.layout(*additive)->pipelineLayout != VK_NULL_HANDLE);
+    // One push range for the whole package, so bound sets survive a switch.
+    CHECK(fx.layout(*additive)->pushStages == layout->pushStages);
+    CHECK(fx.layout(*additive)->pushSize == layout->pushSize);
 
     struct DrawCall {
         VkPipeline pipe;
