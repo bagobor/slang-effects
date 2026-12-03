@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <mutex>
 #include <regex>
 #include <sstream>
 
@@ -739,6 +740,10 @@ struct Cooker {
 
 CookResult cook(const CookOptions& options) {
     using namespace detail;
+    // One cook at a time per process: the Slang global session is shared and
+    // not thread-safe, and sfx::Reloader cooks on its own thread.
+    static std::mutex cookMutex;
+    std::lock_guard cookLock(cookMutex);
     CookResult result;
     Context ctx;
     ctx.path = options.path;

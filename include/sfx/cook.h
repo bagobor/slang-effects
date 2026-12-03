@@ -48,6 +48,7 @@ struct CookResult {
     std::vector<std::string> dependencies;   // files read, for depfiles
 };
 
+// Thread-safe: concurrent calls run one after another.
 CookResult cook(const CookOptions& options);
 
 }  // namespace sfx

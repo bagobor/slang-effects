@@ -5,6 +5,7 @@
 #   sfx        package reader + JSON dump; no Slang dependency
 #   sfx_cook   the cooker, over the Slang API
 #   sfxc       command-line cooker
+#   sfx_reload a package that recooks when its source changes (SFX_BUILD_RELOAD)
 #   sfx_vk     Vulkan objects for a package's passes (SFX_BUILD_VK)
 #   sfx_mtl    Metal objects for a package's passes (SFX_BUILD_MTL, Apple only)
 #   sfx_wgpu   WebGPU objects for a package's passes (SFX_BUILD_WGPU; Emscripten's
@@ -16,6 +17,7 @@ cmake_minimum_required(VERSION 3.24)
 project(slang_effects LANGUAGES CXX)
 
 option(SFX_BUILD_COOKER "Build the cooker and sfxc (needs the Slang SDK)" ON)
+option(SFX_BUILD_RELOAD "Build sfx_reload (with the cooker)" ON)
 option(SFX_BUILD_TESTS "Build the tests" ON)
 option(SFX_BUILD_VK "Build sfx_vk (needs the Vulkan headers and loader)" ON)
 option(SFX_BUILD_MTL "Build sfx_mtl (Apple platforms)" ${APPLE})
@@ -101,6 +103,14 @@ if(SFX_BUILD_COOKER)
         SFX_DEFAULT_MODULE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders")
     set_target_properties(sfx_cook PROPERTIES BUILD_RPATH "${SFX_SLANG_LIB_DIR}")
 
+    if(SFX_BUILD_RELOAD)
+        find_package(Threads REQUIRED)
+        add_library(sfx_reload src/reload/reload.cpp)
+        add_library(sfx::reload ALIAS sfx_reload)
+        target_link_libraries(sfx_reload PUBLIC sfx_cook Threads::Threads)
+        target_compile_options(sfx_reload PRIVATE ${SFX_WARNINGS})
+    endif()
+
     add_executable(sfxc tools/sfxc.cpp)
     target_link_libraries(sfxc PRIVATE sfx_cook)
     target_compile_options(sfxc PRIVATE ${SFX_WARNINGS})
@@ -124,6 +134,10 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
         tests/test_cook.cpp)
     target_include_directories(sfx_tests PRIVATE "${doctest_SOURCE_DIR}" src)
     target_link_libraries(sfx_tests PRIVATE sfx_cook)
+    if(SFX_BUILD_RELOAD)
+        target_sources(sfx_tests PRIVATE tests/test_reload.cpp)
+        target_link_libraries(sfx_tests PRIVATE sfx_reload)
+    endif()
     target_compile_options(sfx_tests PRIVATE ${SFX_WARNINGS})
     target_compile_definitions(sfx_tests PRIVATE
         SFX_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")

@@ -279,10 +279,12 @@ Optional helpers, each a separate target:
 
 ### 8.1 Hot reload
 
-Development builds link `sfx_cook` (and so Slang) and watch each package's
-source and dependencies. On change: recook in a worker thread; on success swap
-the package and bump `Package::generation()`; on failure keep the old one and
-report diagnostics. Applications rebuild pipelines whose generation changed.
+Development builds link `sfx_reload` (and so Slang): an `sfx::Reloader`
+watches a package's source and dependencies. On change: recook in a worker
+thread; on success hand the new package over and bump
+`Reloader::generation()`; on failure keep the old one and report diagnostics.
+Applications rebuild pipelines when `poll()` says a new package arrived
+(§10.9).
 Shipping builds load cooked packages and never link Slang
 (`libslang-compiler` is 28 MB in 2026.17).
 
@@ -317,7 +319,7 @@ each deleted more code than it gained.
 | M2 | `sfx` runtime + `sfx_vk`; headless render test | done: `tests/test_render.cpp` (see §10.2) |
 | M3 | MSL + `sfx_mtl` | headless Metal render matches the Vulkan test's reference; layouts agree across targets |
 | M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted (step 1, WGSL, done: §10.5; step 2, vsd-render, done: §10.6; step 3, web build on `sfx_wgpu`, done: §10.7) |
-| M5 | Hot reload; fxforge migration (plan: §10.8) | edit-reload test in the editor's `--input` harness |
+| M5 | Hot reload; fxforge migration (plan: §10.8); step 1 `sfx_reload` done (§10.9) | edit-reload test in the editor's `--input` harness |
 | M6 | Public release | CI on macOS, Linux (lavapipe), Windows; docs; examples |
 
 ### 10.1 M1 as built
@@ -635,7 +637,7 @@ bytes). There is no shader hot reload.
    class:
    ```cpp
    sfx::Reloader r(cookOptions);         // cooks once, synchronously
-   const sfx::Package& p = r.package();  // the last good one
+   const sfx::Package& p = r.package();  // the last good one (as built: a pointer, §10.9)
    if (auto change = r.poll()) {         // main thread, once a frame
        // change->package: new, or nullopt and change->errors on failure
    }
@@ -682,6 +684,48 @@ Out of M5: the inspector drawn from `UI*` annotations. fxforge's parameters
 are effect-track fields in C++ (`fx::Track`, saved in its effect files), not
 shader parameters, so there is nothing for annotations to describe yet.
 Metal and WebGPU builds of fxforge are not planned either.
+
+### 10.9 M5 step 1 as built
+
+`sfx_reload` (`include/sfx/reload.h`, `src/reload/reload.cpp`; option
+`SFX_BUILD_RELOAD`, on, only built with the cooker) is one class, a little
+different from the plan's sketch:
+
+```cpp
+sfx::Reloader r(cookOptions);             // cooks once, synchronously
+if (!r.package()) report(r.errors());     // null until a cook succeeds
+if (auto change = r.poll()) {             // caller's thread, once a frame
+    if (change->ok) rebuild(*r.package()); // generation() went up
+    else report(change->errors);           // package() is the old one
+}
+```
+
+- `package()` is a pointer, null while no cook has succeeded (a broken source
+  at startup still makes a reloader that recovers on the next good save). It
+  stays valid until the next `poll()`/`wait()` that returns ok.
+- `wait(timeout)` blocks for the next finished cook; tests and harnesses use
+  it instead of sleeping.
+- `options.source` is ignored: a reloader always reads `options.path`.
+- Files are compared by modification time and size, polled every `interval`
+  (100 ms by default) on a worker thread with `std::filesystem` only. A change
+  is cooked once the files have stayed the same for one interval, so an
+  editor saving in several writes is cooked once; a missing file (an editor
+  replacing it) is waited for, not reported.
+- The watch list is the source plus `CookResult::dependencies` of the last
+  good cook, canonicalized. A failed cook lists no dependencies, so it keeps
+  the old list: fixing an imported module after a broken edit is still seen.
+- If cooks finish faster than `poll()` is called, only the latest is handed
+  over.
+- `sfx::cook()` now takes a process-wide mutex: Slang's global session is
+  shared and not thread-safe, and the reloader cooks off the caller's thread.
+
+Proof: `tests/test_reload.cpp` (in `sfx_tests`, no GPU) cooks a temporary
+`main.slang` that imports `tint.slang`, then changes `[Blend(Opaque)]` to
+`Alpha` (new package, blending on), grows the imported struct (the block goes
+from 16 to 32 bytes), writes a syntax error (errors, generation unchanged,
+the old package still there, reported once), and restores both files (a good
+package again). A second case starts from a broken source and recovers. It
+passed 8 runs in a row on macOS.
 
 ## 11. Testing
 

@@ -21,6 +21,7 @@ compiler. Status: early. The design and milestones are in [docs/DESIGN.md](docs/
 | M2 | `sfx` runtime (`ParamWriter`, `StateOverride`) + `sfx_vk`; headless Vulkan render test under validation — done |
 | M3 | MSL + `sfx_mtl` (argument buffers); headless Metal render test under API validation — done (§10.3) |
 | M4 | WGSL with WebGPU bind group layouts in the package — done (§10.5); vsd-render's Vulkan renderer on `sfx::vk`, captures byte-identical — done (§10.6); the demo's web build on `sfx_wgpu`, captures byte-identical — done (§10.7) |
+| M5 | Hot reload (`sfx_reload`: `sfx::Reloader` recooks on save, keeps the last good package) — done (§10.9); fxforge on a package — next |
 
 ## Build
 
@@ -35,7 +36,7 @@ cmake --build build
 cd build && ctest --output-on-failure
 ```
 
-Options: `SFX_BUILD_COOKER`, `SFX_BUILD_VK`, `SFX_BUILD_MTL`, `SFX_BUILD_WGPU` (with `SFX_WGPU_TARGET` outside Emscripten), `SFX_BUILD_TESTS`.
+Options: `SFX_BUILD_COOKER`, `SFX_BUILD_RELOAD`, `SFX_BUILD_VK`, `SFX_BUILD_MTL`, `SFX_BUILD_WGPU` (with `SFX_WGPU_TARGET` outside Emscripten), `SFX_BUILD_TESTS`.
 `SFX_REQUIRE_GPU=1` and `SFX_REQUIRE_VALIDATION=1` make the render tests fail
 instead of skipping when there is no GPU or validation layer.
 `sfxc --target spirv,metal,wgsl` picks the code targets (all three by default);
@@ -52,7 +53,7 @@ python3 -m http.server 8740 -d build/webgpu   # open http://localhost:8740 in a 
 ## Layout
 
 - `shaders/sfx.slang` — the attributes effects import
-- `include/sfx/`, `src/` — package format, runtime, cooker, Vulkan and Metal helpers
+- `include/sfx/`, `src/` — package format, runtime, cooker, hot reload, Vulkan and Metal helpers
 - `tools/sfxc.cpp` — command-line cooker
 - `tests/` — golden fixtures, one error fixture per diagnostic, render tests, WebGPU check page
 - `spikes/user-attributes/` — the spike that proved the attribute approach
