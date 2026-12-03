@@ -6,6 +6,7 @@
 #include "sfx/cook.h"
 #include "sfx/package.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -135,6 +136,12 @@ int main(int argc, char** argv) {
         std::error_code ec;
         std::filesystem::create_directories(extract, ec);
         for (const auto& s : pkg->stages()) {
+            // The name becomes a file name: a package from elsewhere must not
+            // reach outside <dir>, so only identifiers are accepted.
+            std::string_view entry = pkg->str(s.entryPoint);
+            bool identifier = !entry.empty() && !std::isdigit(static_cast<unsigned char>(entry[0]));
+            for (char c : entry) identifier = identifier && (std::isalnum(static_cast<unsigned char>(c)) || c == '_');
+            if (!identifier) return fail("entry point '" + std::string(entry) + "' is not an identifier");
             const char* ext = s.target == sfx::Target::SpirV ? ".spv" : s.target == sfx::Target::Metal ? ".metal" : ".wgsl";
             std::string path = (std::filesystem::path(extract) / (std::string(pkg->str(s.entryPoint)) + ext)).string();
             auto code = pkg->code(s);
