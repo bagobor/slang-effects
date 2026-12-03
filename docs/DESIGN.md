@@ -394,6 +394,32 @@ each deleted more code than it gained.
 - Verified on MoltenVK 1.4.2 (Apple M5) only; Linux/lavapipe and Windows are
   untested until CI (M6).
 
+### 10.3 M3 plan (not started)
+
+Findings from a first look at gamegui (2026-12-02):
+
+- **Format change.** `BindingRec` holds Vulkan's set and binding only. Metal
+  needs its own slot per binding (buffer, texture or sampler index, from
+  Slang's Metal reflection), and the push-constant block becomes a buffer
+  index for `setBytes`. Bump the package to `SFXP` v2 and store a per-target
+  slot table rather than widen `BindingRec` for every target.
+- **Vertex buffers share Metal's buffer slots** with uniform buffers.
+  `sfx_mtl` places vertex buffer layouts above the highest slot the pass's
+  code uses (counting down from 30), and reports a clash.
+- **Cook MSL** per stage alongside SPIR-V; extend the cook-time limits (31
+  buffers per stage) and add a cross-target test that the layouts agree.
+- **`sfx_mtl`**: `MTLRenderPipelineDescriptor`, `MTLDepthStencilDescriptor`,
+  the vertex descriptor and a binding table, cached like `sfx_vk`; a headless
+  Metal test drawing the same scene as `sfx_render_tests` and comparing to
+  the same reference.
+- **gamegui** today: `src/guiplatform/vulkan/shaders/gui.{vert,frag}` (GLSL,
+  compiled by `compile.sh` into `gui_shaders_spv.h`) and a hand-ported MSL
+  copy in `src/guiplatform/metal/renderer_metal.mm`; each backend builds an
+  alpha and an additive pipeline. Port both to one `gui.slang` with two
+  passes, cooked at build time; work on a branch off gamegui `master`
+  (393ddffb). Proof: the control gallery screenshots on Vulkan and Metal are
+  unchanged.
+
 ## 11. Testing
 
 - Cook fixtures under `tests/fixtures/*.slang`, written for this project only
