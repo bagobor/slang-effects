@@ -299,10 +299,11 @@ Order: smallest proof first, then the project with most to delete.
    in `createPipelines`, the web build's duplicated `PipelineDesc` and its WGSL
    regexes. Success = both builds read the same package and render the same
    offscreen captures as before.
-3. **fxforge** (10 pipelines, GLSL). Port to Slang; `BlendMode` becomes a
-   `StateOverride` on one pass instead of 4 pipelines written out; the inspector
-   draws parameters from `UI*` annotations. Hot reload here first, since it is
-   an editor.
+3. **fxforge** (about 30 pipelines from 4 GLSL shader pairs plus shadow
+   variants). Port to Slang; each of its 7 `BlendMode`s becomes a
+   `StateOverride` on one pass instead of a pipeline written out per mode.
+   Hot reload here first, since it is an editor. (Drawing the inspector from
+   `UI*` annotations was planned here too; it is left out of M5, see §10.8.)
 
 The library is "done" for v1 when at least two of these have migrated and
 each deleted more code than it gained.
@@ -316,7 +317,7 @@ each deleted more code than it gained.
 | M2 | `sfx` runtime + `sfx_vk`; headless render test | done: `tests/test_render.cpp` (see §10.2) |
 | M3 | MSL + `sfx_mtl` | headless Metal render matches the Vulkan test's reference; layouts agree across targets |
 | M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted (step 1, WGSL, done: §10.5; step 2, vsd-render, done: §10.6; step 3, web build on `sfx_wgpu`, done: §10.7) |
-| M5 | Hot reload; fxforge migration | edit-reload test in the editor's `--input` harness |
+| M5 | Hot reload; fxforge migration (plan: §10.8) | edit-reload test in the editor's `--input` harness |
 | M6 | Public release | CI on macOS, Linux (lavapipe), Windows; docs; examples |
 
 ### 10.1 M1 as built
@@ -611,6 +612,76 @@ are byte-identical to the regex build's. The native build is untouched.
 One package for both builds would need `__target_switch` in place of the
 `VSD_WEB` define and a per-pass target restriction; two cooks of one file are
 simpler for now.
+
+### 10.8 M5 plan
+
+M5 is hot reload in this repo and fxforge on slang-effects, in three steps.
+It starts once fxforge's PR 9 (vsd-render as the viewport backend) is merged,
+since that PR adds the shadow pipelines and the blit the port has to cover.
+
+What fxforge has today (main plus PR 9): `Renderer3D::makePipeline` builds
+every pipeline by hand from four GLSL pairs (`line`, `mesh`, `particle`,
+`particle_mesh`) compiled to SPIR-V headers by `glslangValidator`: a line
+pipeline, a ground depth pass, mesh opaque and depth-only, 7 blend modes
+times mesh, particle and mesh particle, a solid mesh-particle pipeline, and
+with PR 9 two shadow casters (multiview and not, chosen by a separate vertex
+shader) and the vsd backend's blit. Blend, depth, culling and write masks are
+a `switch` over `BlendMode` plus the magic values -1 (opaque) and -2 (depth
+only). Push constants are C++ structs (`MeshPush`, `ParticlePush`, 128
+bytes). There is no shader hot reload.
+
+1. **Hot reload in slang-effects.** A new library `sfx_reload` (needs
+   `sfx_cook`, so Slang; `SFX_BUILD_RELOAD`, on with the cooker) with one
+   class:
+   ```cpp
+   sfx::Reloader r(cookOptions);         // cooks once, synchronously
+   const sfx::Package& p = r.package();  // the last good one
+   if (auto change = r.poll()) {         // main thread, once a frame
+       // change->package: new, or nullopt and change->errors on failure
+   }
+   ```
+   It watches the source and every file in `CookResult::dependencies` by
+   modification time (polled from a worker thread, no new dependency, no
+   platform watcher API), recooks on the worker, and hands the result over in
+   `poll()`. A failed cook keeps the last good package and reports its
+   diagnostics once per change. `generation()` counts good packages.
+   Applications rebuild their `sfx::vk::Effect` (after waiting for the GPU)
+   from the new package; `Effect` needs no reload code of its own.
+   Proof: a unit test (no GPU) that cooks a temporary `.slang`, edits a blend
+   attribute and an imported module, sees a new package with the new state,
+   then writes a syntax error and gets diagnostics and the old package.
+2. **fxforge on a package.** The four shader pairs and PR 9's shadow shaders
+   become one `fx.slang` with techniques `line`, `mesh`, `particle`,
+   `particleMesh`, `meshShadow`, `particleMeshShadow` and `blit`; multiview is
+   a second cook with a define, as in vsd-render. `BlendMode`, opaque and
+   depth-only become a table of `StateOverride`s on the one pass each
+   technique has, and `Renderer3D`'s pipelines come from `sfx::vk::Effect`
+   with its render pass and subpass. `MeshPush` and `ParticlePush` stay C++
+   structs; at load the renderer checks their size against the package's push
+   block. sfxc cooks at build time (vsd-render pinned at 7bbd69c or later
+   already brings slang-effects in); `glslangValidator`, the SPIR-V headers
+   and `makePipeline`'s state code go.
+   Proof: fxforge's `--frames/--screenshot` captures of the sample effects
+   (every blend mode, mesh and particle shading modes, mesh particles, the
+   classic and vsd backends, shadows multiview and not) byte-identical before
+   and after, or diffed and explained where Slang's code differs from
+   glslang's; its tests pass; the validation layer reports nothing; and the
+   port deletes more lines than it adds.
+3. **Hot reload in the editor.** Development builds (`FXFORGE_HOT_RELOAD`,
+   on by default, off for a release build so it never links Slang) cook
+   `fx.slang` in process through `sfx::Reloader`. On a new package the editor
+   waits for the GPU, rebuilds the effect and pipelines, and draws on; on a
+   failure it keeps the old pipelines and shows the diagnostics in the
+   editor. `--shader-dir <dir>` points it at a copy of the shaders.
+   Proof: an edit-reload test in the `--input` harness: start on a temporary
+   copy of `fx.slang`, change a colour in the particle fragment shader, the
+   next capture differs where particles are; write a syntax error, the
+   capture is unchanged and the error text is on screen.
+
+Out of M5: the inspector drawn from `UI*` annotations. fxforge's parameters
+are effect-track fields in C++ (`fx::Track`, saved in its effect files), not
+shader parameters, so there is nothing for annotations to describe yet.
+Metal and WebGPU builds of fxforge are not planned either.
 
 ## 11. Testing
 
