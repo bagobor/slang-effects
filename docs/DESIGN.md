@@ -1,6 +1,6 @@
 # slang-effects: design
 
-Status: draft 1, 2026-12-02. Working name; see [Open questions](#13-open-questions).
+Status: draft 1, 2026-12-02. Name, license and API decisions in [§13](#13-decisions).
 
 ## 1. Summary
 
@@ -477,18 +477,25 @@ is unscheduled, see §9).
 | Slang compile time hurts hot reload | Reload per module in a worker; measure in M5 |
 | Nobody migrates | §9's "done" rule: stop if the first two migrations don't delete code |
 
-## 13. Open questions
+## 13. Decisions
 
-1. **Name.** "slang-effects" may read as an official Slang project; something
-   of our own is safer. `slangfx` is taken (small repo).
-2. **License.** MIT OR Apache-2.0, as with fxforge and verdant?
-3. **Pass declaration form.** Attributes on entry points (this draft) or a
-   struct per pass with attributes on the struct (keeps state in one place).
-   The spike shows struct attributes reflect through `TypeReflection`, so both
-   are possible; the question is which reads better.
-4. **C API** for other languages, or C++ only for v1?
-5. **Compute passes** in v1, or graphics only?
-6. Does gamegui's OpenGL backend stay on hand-written GLSL?
+Settled 2026-12-02:
+
+1. **Name: slang-effects**, kept knowingly. The README says it is not an
+   official Slang project. Code names stay `sfx::`, `sfxc`, `.sfxpkg`.
+2. **License: MIT OR Apache-2.0**, as with fxforge, verdant and vsd-render.
+3. **Pass declaration: attributes on entry points**, as built. State sits
+   next to the code it affects, one function can join several passes, and
+   SFX105 catches stages of a pass that disagree. A struct-per-pass form is
+   not planned.
+4. **API: C++ only for v1.** The package is plain fixed-size records, so a C
+   API (or other language readers) can come later without a format change.
+5. **Compute passes are in v1**: built in M2 (Vulkan) and M3 (Metal).
+
+Still open:
+
+6. Does gamegui's OpenGL backend stay on hand-written GLSL? Decided when the
+   gamegui migration is scheduled (§9).
 
 ## Appendix: references
 

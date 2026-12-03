@@ -1,6 +1,6 @@
 # slang-effects
 
-Working name. Techniques, passes and render state declared in Slang next to
+Techniques, passes and render state declared in Slang next to
 the shader code, cooked offline into a package, and turned into pipelines by
 a small runtime — what the Direct3D 9 effect framework gave HLSL, without its
 API or its legacy.
@@ -12,7 +12,8 @@ import sfx;
 float4 litPS(VOut v) : SV_Target { ... }
 ```
 
-Status: early. The design and milestones are in [docs/DESIGN.md](docs/DESIGN.md).
+Not an official Slang project; it builds on the [Slang](https://github.com/shader-slang/slang)
+compiler. Status: early. The design and milestones are in [docs/DESIGN.md](docs/DESIGN.md).
 
 | | |
 |---|---|
@@ -44,3 +45,15 @@ instead of skipping when there is no GPU or validation layer.
 - `tools/sfxc.cpp` — command-line cooker
 - `tests/` — golden fixtures, one error fixture per diagnostic, render tests
 - `spikes/user-attributes/` — the spike that proved the attribute approach
+
+## License
+
+slang-effects is licensed under either of
+
+- the Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), or
+- the MIT license ([LICENSE-MIT](LICENSE-MIT)),
+
+at your option. Unless you state otherwise, any contribution you submit for inclusion in
+slang-effects is dual licensed as above, without additional terms.
+
+Slang and the fetched test dependency (doctest) keep their own licenses.

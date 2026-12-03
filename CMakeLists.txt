@@ -1,4 +1,4 @@
-# slang-effects (working name): passes and render state declared in Slang,
+# slang-effects: passes and render state declared in Slang,
 # cooked into packages. See docs/DESIGN.md.
 #
 # Targets:
