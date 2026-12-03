@@ -18,7 +18,7 @@ Status: early. The design and milestones are in [docs/DESIGN.md](docs/DESIGN.md)
 |---|---|
 | M1 | `sfx_cook` + `sfxc` cooker, `SFXP` package, JSON dump; SPIR-V — done |
 | M2 | `sfx` runtime (`ParamWriter`, `StateOverride`) + `sfx_vk`; headless Vulkan render test under validation — done |
-| M3 | MSL + `sfx_mtl`; gamegui migration — planned (§10.3) |
+| M3 | MSL + `sfx_mtl`; headless Metal render test — planned (§10.3) |
 
 ## Build
 

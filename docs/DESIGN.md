@@ -287,10 +287,10 @@ Shipping builds load cooked packages and never link Slang
 
 Order: smallest proof first, then the project with most to delete.
 
-1. **gamegui** (2 pipelines, 3 hand-ported shader copies). Port `gui.vert/frag`
-   to one Slang file; Vulkan and Metal read the same package. Proves Metal
-   output and the `sfx_mtl` helper. The OpenGL backend keeps its GLSL unless
-   Slang's GLSL output is good enough (check, not assumed).
+1. **gamegui** (2 pipelines, 3 hand-ported shader copies). Not scheduled in
+   a milestone. Port `gui.vert/frag` to one Slang file; Vulkan and Metal read
+   the same package. The OpenGL backend keeps its GLSL unless Slang's GLSL
+   output is good enough (check, not assumed).
 2. **vulkan-shadow-demo** (13 + ~13 pipelines). Replace `ExtractTechniques.cmake`,
    `ShaderCatalog`'s SPIR-V parser, `[[vk::binding]]` numbers, the state code
    in `createPipelines`, the web build's duplicated `PipelineDesc` and its WGSL
@@ -311,7 +311,7 @@ each deleted more code than it gained.
 | M0 | Attribute spike | done: `spikes/user-attributes/` |
 | M1 | `sfx_cook` + `sfxc` + package + JSON dump; SPIR-V only | done: `tests/golden/`, `tests/errors/` (see §10.1) |
 | M2 | `sfx` runtime + `sfx_vk`; headless render test | done: `tests/test_render.cpp` (see §10.2) |
-| M3 | MSL + `sfx_mtl`; gamegui migration | gamegui Vulkan and Metal screenshots unchanged |
+| M3 | MSL + `sfx_mtl` | headless Metal render matches the Vulkan test's reference; layouts agree across targets |
 | M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted |
 | M5 | Hot reload; fxforge migration | edit-reload test in the editor's `--input` harness |
 | M6 | Public release | CI on macOS, Linux (lavapipe), Windows; docs; examples |
@@ -396,7 +396,8 @@ each deleted more code than it gained.
 
 ### 10.3 M3 plan (not started)
 
-Findings from a first look at gamegui (2026-12-02):
+M3 is the Metal target and its helper only; no project migrates in it (gamegui
+is unscheduled, see §9).
 
 - **Format change.** `BindingRec` holds Vulkan's set and binding only. Metal
   needs its own slot per binding (buffer, texture or sampler index, from
@@ -409,16 +410,10 @@ Findings from a first look at gamegui (2026-12-02):
 - **Cook MSL** per stage alongside SPIR-V; extend the cook-time limits (31
   buffers per stage) and add a cross-target test that the layouts agree.
 - **`sfx_mtl`**: `MTLRenderPipelineDescriptor`, `MTLDepthStencilDescriptor`,
-  the vertex descriptor and a binding table, cached like `sfx_vk`; a headless
-  Metal test drawing the same scene as `sfx_render_tests` and comparing to
-  the same reference.
-- **gamegui** today: `src/guiplatform/vulkan/shaders/gui.{vert,frag}` (GLSL,
-  compiled by `compile.sh` into `gui_shaders_spv.h`) and a hand-ported MSL
-  copy in `src/guiplatform/metal/renderer_metal.mm`; each backend builds an
-  alpha and an additive pipeline. Port both to one `gui.slang` with two
-  passes, cooked at build time; work on a branch off gamegui `master`
-  (393ddffb). Proof: the control gallery screenshots on Vulkan and Metal are
-  unchanged.
+  the vertex descriptor and a binding table, cached like `sfx_vk`.
+- **Proof**: a headless Metal test that draws `tests/render/scene.slang` and
+  runs `fill.slang`, compared to the same analytic reference as
+  `sfx_render_tests`, with Metal API validation on.
 
 ## 11. Testing
 
