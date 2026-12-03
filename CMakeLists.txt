@@ -5,12 +5,15 @@
 #   sfx        package reader + JSON dump; no Slang dependency
 #   sfx_cook   the cooker, over the Slang API
 #   sfxc       command-line cooker
+#   sfx_vk     Vulkan objects for a package's passes (SFX_BUILD_VK)
 #   sfx_tests  doctest suite (SFX_BUILD_TESTS)
+#   sfx_render_tests  headless Vulkan tests (tests + cooker + sfx_vk)
 cmake_minimum_required(VERSION 3.24)
 project(slang_effects LANGUAGES CXX)
 
 option(SFX_BUILD_COOKER "Build the cooker and sfxc (needs the Slang SDK)" ON)
 option(SFX_BUILD_TESTS "Build the tests" ON)
+option(SFX_BUILD_VK "Build sfx_vk (needs the Vulkan headers and loader)" ON)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,10 +30,25 @@ endif()
 add_library(sfx
     src/core/package.cpp
     src/core/package_builder.cpp
-    src/core/json.cpp)
+    src/core/json.cpp
+    src/core/params.cpp)
 add_library(sfx::sfx ALIAS sfx)
 target_include_directories(sfx PUBLIC include)
 target_compile_options(sfx PRIVATE ${SFX_WARNINGS})
+
+# ---------------------------------------------------------------- Vulkan
+if(SFX_BUILD_VK)
+    find_package(Vulkan REQUIRED)
+    add_library(sfx_vk src/vk/vk.cpp)
+    add_library(sfx::vk ALIAS sfx_vk)
+    target_link_libraries(sfx_vk PUBLIC sfx Vulkan::Vulkan)
+    # `VkFooInfo info{VK_STRUCTURE_TYPE_FOO}` is the usual Vulkan idiom.
+    set(SFX_VK_WARNINGS ${SFX_WARNINGS})
+    if(NOT MSVC)
+        list(APPEND SFX_VK_WARNINGS -Wno-missing-field-initializers)
+    endif()
+    target_compile_options(sfx_vk PRIVATE ${SFX_VK_WARNINGS})
+endif()
 
 # ---------------------------------------------------------------- cooker
 if(SFX_BUILD_COOKER)
@@ -77,4 +95,41 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
         SFX_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
     set_target_properties(sfx_tests PROPERTIES BUILD_RPATH "${SFX_SLANG_LIB_DIR}")
     add_test(NAME sfx_tests COMMAND sfx_tests)
+
+    if(SFX_BUILD_VK)
+        # Effects for the render tests, cooked with sfxc at build time.
+        set(SFX_RENDER_PKG_DIR "${CMAKE_CURRENT_BINARY_DIR}/render")
+        set(render_pkgs)
+        foreach(name scene fill)
+            set(src "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/${name}.slang")
+            set(out "${SFX_RENDER_PKG_DIR}/${name}.sfxpkg")
+            add_custom_command(
+                OUTPUT "${out}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${SFX_RENDER_PKG_DIR}"
+                COMMAND sfxc "${src}" -o "${out}" --depfile "${out}.d"
+                DEPENDS sfxc "${src}"
+                DEPFILE "${out}.d"
+                COMMENT "Cooking ${name}.slang"
+                VERBATIM)
+            list(APPEND render_pkgs "${out}")
+        endforeach()
+        add_custom_target(sfx_render_pkgs DEPENDS ${render_pkgs})
+
+        add_executable(sfx_render_tests tests/main.cpp tests/test_render.cpp)
+        add_dependencies(sfx_render_tests sfx_render_pkgs)
+        target_include_directories(sfx_render_tests PRIVATE "${doctest_SOURCE_DIR}")
+        target_link_libraries(sfx_render_tests PRIVATE sfx_vk)
+        target_compile_options(sfx_render_tests PRIVATE ${SFX_VK_WARNINGS})
+        target_compile_definitions(sfx_render_tests PRIVATE
+            SFX_RENDER_PKG_DIR="${SFX_RENDER_PKG_DIR}")
+        add_test(NAME sfx_render_tests COMMAND sfx_render_tests
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        if(APPLE)
+            # Homebrew's validation layer manifest names its library without
+            # a path; let dlopen find it next to the loader.
+            get_filename_component(vk_lib_dir "${Vulkan_LIBRARY}" DIRECTORY)
+            set_tests_properties(sfx_render_tests PROPERTIES
+                ENVIRONMENT "DYLD_FALLBACK_LIBRARY_PATH=${vk_lib_dir}:/usr/local/lib:/usr/lib")
+        endif()
+    endif()
 endif()

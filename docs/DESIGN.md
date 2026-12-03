@@ -253,15 +253,16 @@ The JSON dump has the same content and is what tests compare.
 Library `sfx` (no Slang dependency):
 
 ```cpp
-sfx::Package pkg = sfx::Package::load("demo.sfxpkg");   // or from memory
-const sfx::Pass* p = pkg.findPass("lit");                // or technique + pass
-p->state();          // sfx::State: blend, depth, cull, topology, color write
-p->vertexInputs();   // span of {semantic, location, format}
-p->layout();         // sets, bindings, push range
-p->code(sfx::Target::SpirV, sfx::Stage::Fragment);   // bytes + entry name
+auto pkg = sfx::Package::load("demo.sfxpkg");            // or fromMemory
+const sfx::PassRec* p = pkg->findPass("lit");            // or technique + pass
+p->state;                       // sfx::State: blend, depth, cull, topology
+pkg->vertexInputs(*p);          // {semantic, location, scalar, components}
+pkg->bindings(*p);              // {name, set, binding, kind, stageMask}
+pkg->findBinding(*p, "material.albedo");
+pkg->spirv(*pkg->findStage(*p, sfx::Stage::Fragment, sfx::Target::SpirV));
 
-sfx::ParamWriter w(pkg.paramBlock("Material"));      // tools only
-w.set("glow", 2.0f);  w.bytes();                     // upload yourself
+sfx::ParamWriter w(*pkg, *pkg->findBlock("material"));  // by field name
+w.set("glow", 2.0f);  w.bytes();                         // upload yourself
 ```
 
 Optional helpers, each a separate target:
@@ -309,7 +310,7 @@ each deleted more code than it gained.
 |---|---|---|
 | M0 | Attribute spike | done: `spikes/user-attributes/` |
 | M1 | `sfx_cook` + `sfxc` + package + JSON dump; SPIR-V only | done: `tests/golden/`, `tests/errors/` (see §10.1) |
-| M2 | `sfx` runtime + `sfx_vk`; headless render test | offscreen capture matches reference under validation layers |
+| M2 | `sfx` runtime + `sfx_vk`; headless render test | done: `tests/test_render.cpp` (see §10.2) |
 | M3 | MSL + `sfx_mtl`; gamegui migration | gamegui Vulkan and Metal screenshots unchanged |
 | M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted |
 | M5 | Hot reload; fxforge migration | edit-reload test in the editor's `--input` harness |
@@ -335,7 +336,7 @@ each deleted more code than it gained.
 | SFX000 | source cannot be read |
 | SFX001 | unknown attribute (Slang E31000 made an error) |
 | SFX002 | Slang compile error |
-| SFX101 | no `[Pass]` entry point |
+| SFX101 | entry point without `[Pass]` |
 | SFX102 | graphics pass without a vertex stage |
 | SFX103 | two entry points for one stage of a pass |
 | SFX104 | compute mixed with graphics stages |
@@ -345,6 +346,8 @@ each deleted more code than it gained.
 | SFX108 | blend/write mask for a target the pass does not write |
 | SFX111 | attribute argument out of range |
 | SFX112 | empty technique or pass name |
+| SFX113 | `[Pass]` on a function without `[shader(...)]` |
+| SFX114 | module defines no pass |
 | SFX201 | loose global uniform |
 | SFX202 | entry-point uniform parameter |
 | SFX203 | push constants over 128 bytes |
@@ -352,6 +355,44 @@ each deleted more code than it gained.
 | SFX205 | more than one push-constant block |
 | SFX206 | unsupported stage or resource type |
 | SFX900 | internal: reflection and code disagree |
+
+### 10.2 M2 as built
+
+- `sfx::ParamWriter` (`include/sfx/params.h`) fills a block by field name:
+  type and value count must match exactly, arrays take an element index, and
+  matrices are given row by row (the order `mul(m, v)` reads). The row stride
+  is the element size over the row count, so `float3x3` in a uniform buffer
+  (48 bytes) gets 16-byte rows without a format change.
+- `sfx::StateOverride` replaces any subset of a pass's `State` when a pipeline
+  is made; `setMask` keeps describing what the shader chose.
+- `sfx_vk` (`include/sfx/vk.h`, option `SFX_BUILD_VK`) makes set layouts,
+  pipeline layouts, shader modules and pipelines, and owns them:
+  - Set layouts are per package, not per pass. Globals sit at the same set and
+    binding in every pass of a module, stage flags are the union over passes,
+    and a binding no pass reads gets all stages. A descriptor set written once
+    binds with every pass of the package. Unbounded arrays are refused.
+  - Graphics pipelines are cached by pass, resolved state, attachment formats
+    (dynamic rendering by default, or a render pass + subpass), samples and the
+    vertex table; compute pipelines by pass. Viewport and scissor are dynamic.
+  - The application gives one vertex table; attributes match inputs by
+    semantic + index or field path, and ones a pass does not read are ignored.
+    A missing input or too few color formats is an error naming it.
+- Cooking: entry points need `[shader(...)]` as well as `[Pass]`. Without it
+  Slang does not see an entry point, so SFX113 and SFX114 now report what was
+  silently dropped before.
+- `sfx_render_tests` cooks `tests/render/{scene,fill}.slang` with sfxc at build
+  time and runs on a real device with the Khronos validation layer (any
+  warning or error fails). It draws four quads into 64x64 RGBA8 + D32 — opaque
+  textured, depth-tested additive, and an override with depth testing off —
+  compares every pixel to an analytic reference (±2) and writes
+  `render_scene.ppm` / `render_scene_expected.ppm` into the build directory.
+  A compute pass fills a storage buffer. Without a device the tests pass with
+  a message unless `SFX_REQUIRE_GPU` is set; `SFX_REQUIRE_VALIDATION` fails
+  the run when the layer cannot load. On macOS, Homebrew's layer manifest has
+  a bare library name, so ctest sets `DYLD_FALLBACK_LIBRARY_PATH` to the
+  loader's directory.
+- Verified on MoltenVK 1.4.2 (Apple M5) only; Linux/lavapipe and Windows are
+  untested until CI (M6).
 
 ## 11. Testing
 

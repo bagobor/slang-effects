@@ -10,8 +10,10 @@
 
 #include "sfx/cook.h"
 #include "sfx/package.h"
+#include "sfx/params.h"
 
 #include <algorithm>
+#include <cstring>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -185,4 +187,73 @@ TEST_CASE("a shared entry point's code is stored once") {
         if (s.stage == sfx::Stage::Vertex) vertexOffsets.push_back(s.code.offset);
     REQUIRE(vertexOffsets.size() == 6);
     CHECK(std::all_of(vertexOffsets.begin(), vertexOffsets.end(), [&](uint32_t o) { return o == vertexOffsets[0]; }));
+}
+
+TEST_CASE("ParamWriter follows the cooked layout") {
+    // Uniform-buffer rules pad float3x3 rows and float array elements to 16
+    // bytes; the writer must place values where the shader reads them.
+    sfx::CookOptions o;
+    o.path = "params.slang";
+    o.source = R"(
+import sfx;
+struct Params { float3x3 basis; float weights[3]; int count; uint flags; bool on; float2 offset; };
+ParameterBlock<Params> params;
+RWStructuredBuffer<float4> result;
+[shader("compute")] [Pass("p")] [numthreads(1, 1, 1)]
+void cs() {
+    result[0] = float4(mul(params.basis, float3(params.weights[2], params.offset)),
+                       float(params.count + params.flags) + float(params.on));
+}
+)";
+    sfx::CookResult r = sfx::cook(o);
+    INFO(allErrors(r));
+    REQUIRE(r.ok);
+    auto pkg = sfx::Package::fromMemory(r.package);
+    REQUIRE(pkg);
+    const sfx::BlockRec* block = pkg->findBlock("params");
+    REQUIRE(block);
+    sfx::ParamWriter w(*pkg, *block);
+    REQUIRE(w.bytes().size() == block->size);
+
+    auto floatAt = [&](uint32_t offset) {
+        float f;
+        std::memcpy(&f, w.bytes().data() + offset, 4);
+        return f;
+    };
+    auto offsetOf = [&](const char* name) {
+        const sfx::FieldRec* f = w.field(name);
+        REQUIRE_MESSAGE(f, name);
+        return f->offset;
+    };
+
+    CHECK(w.set("basis", {1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    const uint32_t basis = offsetOf("basis");
+    CHECK(floatAt(basis + 0) == 1);
+    CHECK(floatAt(basis + 8) == 3);
+    CHECK(floatAt(basis + 16) == 4);  // second row starts on a 16-byte boundary
+    CHECK(floatAt(basis + 32) == 7);
+    CHECK(floatAt(basis + 40) == 9);
+    CHECK(floatAt(basis + 12) == 0);  // padding untouched
+
+    CHECK(w.set("weights", 0.5f, 2));
+    CHECK(floatAt(offsetOf("weights") + 2 * w.field("weights")->arrayStride) == 0.5f);
+    CHECK(w.field("weights")->arrayStride == 16);
+
+    CHECK(w.set("count", int32_t(-3)));
+    CHECK(w.set("flags", 7u));
+    CHECK(w.set("on", true));
+    CHECK(w.set("offset", {0.25f, 0.75f}));
+    CHECK(floatAt(offsetOf("offset") + 4) == 0.75f);
+
+    // Misuse is reported, not written.
+    auto before = std::vector<std::byte>(w.bytes().begin(), w.bytes().end());
+    CHECK_FALSE(w.set("missing", 1.f));
+    CHECK(w.error().find("no field 'missing'") != std::string::npos);
+    CHECK_FALSE(w.set("count", 1.f));
+    CHECK(w.error().find("int32") != std::string::npos);
+    CHECK_FALSE(w.set("offset", {1.f, 2.f, 3.f}));
+    CHECK(w.error().find("takes 2 values") != std::string::npos);
+    CHECK_FALSE(w.set("weights", 1.f, 3));
+    CHECK(w.error().find("3 elements") != std::string::npos);
+    CHECK(std::equal(before.begin(), before.end(), w.bytes().begin()));
 }

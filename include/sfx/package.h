@@ -64,7 +64,7 @@ enum class BlockKind : uint32_t { ParameterBlock, ConstantBuffer, PushConstant }
 enum class AnnotationKind : uint32_t { UIRange, UIName, UIColor, UIHidden, UIGroup };
 
 // Bits of State::setMask: which state the source stated explicitly. A
-// StateOverride (M2) only replaces fields; the mask lets tools show which
+// StateOverride only replaces fields; the mask lets tools show which
 // values came from the shader and which are defaults.
 namespace stateBits {
 inline constexpr uint32_t Blend0 = 1u << 0;       // + target index, 8 bits
@@ -104,6 +104,23 @@ struct State {
 
 // Blend state for a preset. Matches fxforge's BlendMode definitions.
 BlendTarget blendPreset(BlendPreset preset);
+
+// Replaces any subset of a pass's state when a pipeline is made: the package
+// holds the shader's defaults, the application decides where a pass draws
+// (a material system's blend mode, a shadow pass's bias). Unset fields keep
+// the package's value.
+struct StateOverride {
+    std::optional<BlendTarget> targets[kMaxColorTargets];
+    std::optional<bool> depthTest;
+    std::optional<CompareOp> depthCompare;
+    std::optional<bool> depthWrite;
+    std::optional<float> depthBiasConstant, depthBiasSlope;
+    std::optional<CullMode> cull;
+    std::optional<FrontFace> frontFace;
+    std::optional<Topology> topology;
+
+    State apply(State s) const;
+};
 
 struct Header {
     uint32_t magic = kMagic;
@@ -225,6 +242,9 @@ public:
     const PassRec* findPass(std::string_view technique, std::string_view pass = "main") const;
     const StageRec* findStage(const PassRec& p, Stage stage, Target target) const;
     const BlockRec* findBlock(std::string_view name) const;
+    // A pass's binding by name: "frame" (a block's uniform buffer) or
+    // "material.baseColor" (a resource inside a block).
+    const BindingRec* findBinding(const PassRec& p, std::string_view name) const;
 
 private:
     template <class T>

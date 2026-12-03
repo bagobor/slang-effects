@@ -186,3 +186,34 @@ TEST_CASE("reader survives damaged records") {
     // still give a valid package.
     CHECK(loaded > 0);
 }
+
+TEST_CASE("StateOverride replaces only the fields it sets") {
+    sfx::State s;
+    s.targets[0] = sfx::blendPreset(sfx::BlendPreset::Alpha);
+    s.cull = sfx::CullMode::None;
+    s.depthBiasConstant = 2.f;
+    s.setMask = sfx::stateBits::Blend0 | sfx::stateBits::Cull;
+
+    sfx::StateOverride none;
+    sfx::State same = none.apply(s);
+    CHECK(std::memcmp(&same, &s, sizeof s) == 0);
+
+    sfx::StateOverride o;
+    o.targets[1] = sfx::blendPreset(sfx::BlendPreset::Additive);
+    o.depthTest = false;
+    o.depthCompare = sfx::CompareOp::Always;
+    o.depthBiasSlope = 1.5f;
+    o.topology = sfx::Topology::LineList;
+    sfx::State t = o.apply(s);
+    CHECK(t.targets[0].enable == 1);
+    CHECK(int(t.targets[0].dstColor) == int(sfx::BlendFactor::OneMinusSrcAlpha));
+    CHECK(int(t.targets[1].dstColor) == int(sfx::BlendFactor::One));
+    CHECK(t.depthTest == 0);
+    CHECK(t.depthWrite == 1);
+    CHECK(int(t.depthCompare) == int(sfx::CompareOp::Always));
+    CHECK(t.depthBiasConstant == 2.f);
+    CHECK(t.depthBiasSlope == 1.5f);
+    CHECK(int(t.cull) == int(sfx::CullMode::None));
+    CHECK(int(t.topology) == int(sfx::Topology::LineList));
+    CHECK(t.setMask == s.setMask);  // the mask still describes the shader's choices
+}

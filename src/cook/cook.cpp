@@ -5,9 +5,11 @@
 #include <slang-com-ptr.h>
 
 #include <algorithm>
+
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <regex>
 #include <sstream>
 
@@ -639,12 +641,14 @@ CookResult cook(const CookOptions& options) {
 
     // Entry points and their attributes.
     std::vector<EntryInfo> entries;
+    std::vector<std::string> entryNames;  // including rejected ones
     bool ok = true;
     for (SlangInt32 i = 0; i < module->getDefinedEntryPointCount(); ++i) {
         EntryInfo e;
         module->getDefinedEntryPoint(i, e.ep.writeRef());
         slang::FunctionReflection* f = e.ep->getFunctionReflection();
         e.name = f->getName();
+        entryNames.push_back(e.name);
         e.line = ctx.lineOf(e.name, true);
         bool known = false;
         slang::ProgramLayout* epLayout = e.ep->getLayout();
@@ -659,9 +663,38 @@ CookResult cook(const CookOptions& options) {
         entries.push_back(std::move(e));
     }
 
+    // [Pass] on a function Slang does not treat as an entry point (no
+    // [shader(...)]) would otherwise be dropped without a word.
+    std::function<void(slang::DeclReflection*)> findStray = [&](slang::DeclReflection* d) {
+        for (unsigned i = 0; i < d->getChildrenCount(); ++i) {
+            slang::DeclReflection* c = d->getChild(i);
+            if (c->getKind() == slang::DeclReflection::Kind::Namespace) {
+                findStray(c);
+                continue;
+            }
+            if (c->getKind() != slang::DeclReflection::Kind::Func) continue;
+            slang::FunctionReflection* f = c->asFunction();
+            const char* name = f ? f->getName() : nullptr;
+            if (!name || std::find(entryNames.begin(), entryNames.end(), name) != entryNames.end())
+                continue;
+            for (unsigned a = 0; a < f->getUserAttributeCount(); ++a) {
+                if (std::string_view(f->getUserAttributeByIndex(a)->getName()) != "Pass") continue;
+                ctx.error(err::NotEntryPoint, ctx.lineOf(name, true),
+                          std::string("'") + name + "' has [Pass] but no [shader(\"vertex\")], [shader(\"fragment\")] or [shader(\"compute\")]");
+                ok = false;
+                break;
+            }
+        }
+    };
+    if (slang::DeclReflection* root = module->getModuleReflection()) findStray(root);
+
     std::vector<PassInfo> passes;
     ok = groupPasses(ctx, entries, passes) && ok;
     if (!ok) return result;
+    if (passes.empty()) {
+        ctx.error(err::NoPasses, 1, "no passes: mark entry points with [shader(...)] and [Pass(...)]");
+        return result;
+    }
 
     PackageBuilder b;
     b.source = b.string(sourcePath.filename().string());

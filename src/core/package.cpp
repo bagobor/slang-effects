@@ -257,4 +257,24 @@ const BlockRec* Package::findBlock(std::string_view name) const {
     return nullptr;
 }
 
+const BindingRec* Package::findBinding(const PassRec& p, std::string_view name) const {
+    for (const auto& b : bindings(p))
+        if (str(b.name) == name) return &b;
+    return nullptr;
+}
+
+State StateOverride::apply(State s) const {
+    for (uint32_t i = 0; i < kMaxColorTargets; ++i)
+        if (targets[i]) s.targets[i] = *targets[i];
+    if (depthTest) s.depthTest = *depthTest;
+    if (depthCompare) s.depthCompare = *depthCompare;
+    if (depthWrite) s.depthWrite = *depthWrite;
+    if (depthBiasConstant) s.depthBiasConstant = *depthBiasConstant;
+    if (depthBiasSlope) s.depthBiasSlope = *depthBiasSlope;
+    if (cull) s.cull = *cull;
+    if (frontFace) s.frontFace = *frontFace;
+    if (topology) s.topology = *topology;
+    return s;
+}
+
 }  // namespace sfx
