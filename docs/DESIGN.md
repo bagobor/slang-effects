@@ -315,7 +315,7 @@ each deleted more code than it gained.
 | M1 | `sfx_cook` + `sfxc` + package + JSON dump; SPIR-V only | done: `tests/golden/`, `tests/errors/` (see §10.1) |
 | M2 | `sfx` runtime + `sfx_vk`; headless render test | done: `tests/test_render.cpp` (see §10.2) |
 | M3 | MSL + `sfx_mtl` | headless Metal render matches the Vulkan test's reference; layouts agree across targets |
-| M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted (step 1, WGSL, done: §10.5; step 2, vsd-render, done: §10.6) |
+| M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted (step 1, WGSL, done: §10.5; step 2, vsd-render, done: §10.6; step 3, web build on `sfx_wgpu`, done: §10.7) |
 | M5 | Hot reload; fxforge migration | edit-reload test in the editor's `--input` harness |
 | M6 | Public release | CI on macOS, Linux (lavapipe), Windows; docs; examples |
 
