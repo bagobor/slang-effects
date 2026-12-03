@@ -73,8 +73,21 @@ TEST_CASE("fixtures cook and match their golden JSON") {
         INFO(err);
         REQUIRE(pkg);
 
-        // Code is real SPIR-V with the entry point the package names.
+        // Every stage is cooked for both targets. SPIR-V is real SPIR-V and
+        // MSL text; both contain the entry point the package names.
+        CHECK(pkg->header().targetMask == (sfx::targetBit(sfx::Target::SpirV) | sfx::targetBit(sfx::Target::Metal)));
+        for (const auto& p : pkg->passes())
+            for (const auto& s : pkg->stages(p))
+                CHECK(pkg->findStage(p, s.stage, s.target == sfx::Target::SpirV ? sfx::Target::Metal
+                                                                                : sfx::Target::SpirV) != nullptr);
         for (const auto& s : pkg->stages()) {
+            if (s.target == sfx::Target::Metal) {
+                auto code = pkg->code(s);
+                std::string_view text(reinterpret_cast<const char*>(code.data()), code.size());
+                CHECK(text.find("#include <metal_stdlib>") != std::string_view::npos);
+                CHECK(text.find(std::string(pkg->str(s.entryPoint)) + "(") != std::string_view::npos);
+                continue;
+            }
             auto words = pkg->spirv(s);
             REQUIRE(words.size() > 5);
             CHECK(words[0] == 0x07230203u);
@@ -182,11 +195,13 @@ TEST_CASE("a shared entry point's code is stored once") {
     REQUIRE(r.ok);
     auto pkg = sfx::Package::fromMemory(r.package);
     REQUIRE(pkg);
-    std::vector<uint32_t> vertexOffsets;
-    for (const auto& s : pkg->stages())
-        if (s.stage == sfx::Stage::Vertex) vertexOffsets.push_back(s.code.offset);
-    REQUIRE(vertexOffsets.size() == 6);
-    CHECK(std::all_of(vertexOffsets.begin(), vertexOffsets.end(), [&](uint32_t o) { return o == vertexOffsets[0]; }));
+    for (auto target : {sfx::Target::SpirV, sfx::Target::Metal}) {
+        std::vector<uint32_t> vertexOffsets;
+        for (const auto& s : pkg->stages())
+            if (s.stage == sfx::Stage::Vertex && s.target == target) vertexOffsets.push_back(s.code.offset);
+        REQUIRE(vertexOffsets.size() == 6);
+        CHECK(std::all_of(vertexOffsets.begin(), vertexOffsets.end(), [&](uint32_t o) { return o == vertexOffsets[0]; }));
+    }
 }
 
 TEST_CASE("ParamWriter follows the cooked layout") {
@@ -213,7 +228,7 @@ void cs() {
     const sfx::BlockRec* block = pkg->findBlock("params");
     REQUIRE(block);
     sfx::ParamWriter w(*pkg, *block);
-    REQUIRE(w.bytes().size() == block->size);
+    REQUIRE(w.bytes().size() == block->size[0]);
 
     auto floatAt = [&](uint32_t offset) {
         float f;
@@ -223,7 +238,7 @@ void cs() {
     auto offsetOf = [&](const char* name) {
         const sfx::FieldRec* f = w.field(name);
         REQUIRE_MESSAGE(f, name);
-        return f->offset;
+        return f->at(sfx::Target::SpirV).offset;
     };
 
     CHECK(w.set("basis", {1, 2, 3, 4, 5, 6, 7, 8, 9}));
@@ -236,8 +251,8 @@ void cs() {
     CHECK(floatAt(basis + 12) == 0);  // padding untouched
 
     CHECK(w.set("weights", 0.5f, 2));
-    CHECK(floatAt(offsetOf("weights") + 2 * w.field("weights")->arrayStride) == 0.5f);
-    CHECK(w.field("weights")->arrayStride == 16);
+    CHECK(floatAt(offsetOf("weights") + 2 * w.field("weights")->at(sfx::Target::SpirV).arrayStride) == 0.5f);
+    CHECK(w.field("weights")->at(sfx::Target::SpirV).arrayStride == 16);
 
     CHECK(w.set("count", int32_t(-3)));
     CHECK(w.set("flags", 7u));
@@ -255,5 +270,23 @@ void cs() {
     CHECK(w.error().find("takes 2 values") != std::string::npos);
     CHECK_FALSE(w.set("weights", 1.f, 3));
     CHECK(w.error().find("3 elements") != std::string::npos);
+    CHECK_FALSE(w.setHandle("result", 1));
+    CHECK(w.error().find("only written on Metal") != std::string::npos);
     CHECK(std::equal(before.begin(), before.end(), w.bytes().begin()));
+
+    // Metal lays the same block out differently: float arrays are packed and
+    // the block is an argument buffer.
+    sfx::ParamWriter m(*pkg, *block, sfx::Target::Metal);
+    REQUIRE(m.bytes().size() == block->size[sfx::targetIndex(sfx::Target::Metal)]);
+    const sfx::FieldLayout& mw = m.field("weights")->at(sfx::Target::Metal);
+    CHECK(mw.arrayStride == 4);
+    CHECK(m.set("weights", 0.5f, 2));
+    float got = 0;
+    std::memcpy(&got, m.bytes().data() + mw.offset + 8, 4);
+    CHECK(got == 0.5f);
+    CHECK(m.set("basis", {1, 2, 3, 4, 5, 6, 7, 8, 9}));
+    std::memcpy(&got, m.bytes().data() + m.field("basis")->at(sfx::Target::Metal).offset + 16, 4);
+    CHECK(got == 4);  // float3x3 rows are 16 bytes on Metal too
+    CHECK_FALSE(m.setHandle("missing", 1));
+    CHECK(m.error().find("no resource") != std::string::npos);
 }

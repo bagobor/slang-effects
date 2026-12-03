@@ -1,9 +1,10 @@
 {
   "format": "sfx-package",
-  "version": 1,
+  "version": 2,
   "source": "shadow_bias.slang",
   "targets": [
-    "spirv"
+    "spirv",
+    "metal"
   ],
   "techniques": [
     {
@@ -15,6 +16,11 @@
             {
               "stage": "vertex",
               "target": "spirv",
+              "entryPoint": "shadowVS"
+            },
+            {
+              "stage": "vertex",
+              "target": "metal",
               "entryPoint": "shadowVS"
             }
           ],
@@ -56,7 +62,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "vertex",
-              "block": "object"
+              "block": "object",
+              "metal": {
+                "index": 0
+              }
             }
           ]
         }
@@ -74,8 +83,18 @@
               "entryPoint": "wireVS"
             },
             {
+              "stage": "vertex",
+              "target": "metal",
+              "entryPoint": "wireVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
+              "entryPoint": "wirePS"
+            },
+            {
+              "stage": "fragment",
+              "target": "metal",
               "entryPoint": "wirePS"
             }
           ],
@@ -124,7 +143,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "vertex",
-              "block": "object"
+              "block": "object",
+              "metal": {
+                "index": 0
+              }
             }
           ]
         }
@@ -139,20 +161,32 @@
       "set": 0,
       "binding": 0,
       "size": 128,
+      "metal": {
+        "buffer": 0,
+        "size": 128
+      },
       "fields": [
         {
           "name": "world",
           "type": "float32",
           "shape": [4, 4],
           "offset": 0,
-          "size": 64
+          "size": 64,
+          "metal": {
+            "offset": 0,
+            "size": 64
+          }
         },
         {
           "name": "lightViewProj",
           "type": "float32",
           "shape": [4, 4],
           "offset": 64,
-          "size": 64
+          "size": 64,
+          "metal": {
+            "offset": 64,
+            "size": 64
+          }
         }
       ]
     }

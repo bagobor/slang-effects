@@ -18,7 +18,7 @@ std::vector<std::byte> smallPackage() {
     block.typeName = b.string("Material");
     block.set = 1;
     block.binding = 0;
-    block.size = 16;
+    block.size[0] = 16;
     block.fieldFirst = 0;
     block.fieldCount = 1;
     b.blocks.push_back(block);
@@ -26,7 +26,7 @@ std::vector<std::byte> smallPackage() {
     sfx::FieldRec f;
     f.name = b.string("tint");
     f.cols = 4;
-    f.size = 16;
+    f.layout[0].size = 16;
     f.annotationFirst = 0;
     f.annotationCount = 1;
     b.fields.push_back(f);

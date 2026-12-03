@@ -1,9 +1,10 @@
 {
   "format": "sfx-package",
-  "version": 1,
+  "version": 2,
   "source": "basic.slang",
   "targets": [
-    "spirv"
+    "spirv",
+    "metal"
   ],
   "techniques": [
     {
@@ -18,8 +19,18 @@
               "entryPoint": "litVS"
             },
             {
+              "stage": "vertex",
+              "target": "metal",
+              "entryPoint": "litVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
+              "entryPoint": "litPS"
+            },
+            {
+              "stage": "fragment",
+              "target": "metal",
               "entryPoint": "litPS"
             }
           ],
@@ -82,7 +93,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "vertex",
-              "block": "frame"
+              "block": "frame",
+              "metal": {
+                "index": 0
+              }
             },
             {
               "name": "material",
@@ -90,7 +104,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "vertex|fragment",
-              "block": "material"
+              "block": "material",
+              "metal": {
+                "index": 1
+              }
             },
             {
               "name": "material.baseColor",
@@ -98,7 +115,10 @@
               "binding": 1,
               "kind": "SampledTexture",
               "stages": "fragment",
-              "block": "material"
+              "block": "material",
+              "metal": {
+                "offset": 40
+              }
             },
             {
               "name": "material.linearSampler",
@@ -106,7 +126,10 @@
               "binding": 2,
               "kind": "Sampler",
               "stages": "fragment",
-              "block": "material"
+              "block": "material",
+              "metal": {
+                "offset": 48
+              }
             }
           ]
         }
@@ -121,6 +144,11 @@
             {
               "stage": "vertex",
               "target": "spirv",
+              "entryPoint": "litVS"
+            },
+            {
+              "stage": "vertex",
+              "target": "metal",
               "entryPoint": "litVS"
             }
           ],
@@ -173,7 +201,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "vertex",
-              "block": "frame"
+              "block": "frame",
+              "metal": {
+                "index": 0
+              }
             },
             {
               "name": "material",
@@ -181,7 +212,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "vertex",
-              "block": "material"
+              "block": "material",
+              "metal": {
+                "index": 1
+              }
             },
             {
               "name": "material.baseColor",
@@ -189,7 +223,10 @@
               "binding": 1,
               "kind": "SampledTexture",
               "stages": "none",
-              "block": "material"
+              "block": "material",
+              "metal": {
+                "offset": 40
+              }
             },
             {
               "name": "material.linearSampler",
@@ -197,7 +234,10 @@
               "binding": 2,
               "kind": "Sampler",
               "stages": "none",
-              "block": "material"
+              "block": "material",
+              "metal": {
+                "offset": 48
+              }
             }
           ]
         }
@@ -212,26 +252,42 @@
       "set": 0,
       "binding": 0,
       "size": 80,
+      "metal": {
+        "buffer": 0,
+        "size": 96
+      },
       "fields": [
         {
           "name": "viewProj",
           "type": "float32",
           "shape": [4, 4],
           "offset": 0,
-          "size": 64
+          "size": 64,
+          "metal": {
+            "offset": 0,
+            "size": 64
+          }
         },
         {
           "name": "cameraPos",
           "type": "float32",
           "shape": [1, 3],
           "offset": 64,
-          "size": 12
+          "size": 12,
+          "metal": {
+            "offset": 64,
+            "size": 16
+          }
         },
         {
           "name": "time",
           "type": "float32",
           "offset": 76,
-          "size": 4
+          "size": 4,
+          "metal": {
+            "offset": 80,
+            "size": 4
+          }
         }
       ]
     },
@@ -242,12 +298,20 @@
       "set": 1,
       "binding": 0,
       "size": 48,
+      "metal": {
+        "buffer": 1,
+        "size": 64
+      },
       "fields": [
         {
           "name": "glow",
           "type": "float32",
           "offset": 0,
           "size": 4,
+          "metal": {
+            "offset": 0,
+            "size": 4
+          },
           "annotations": [
             {
               "kind": "UIRange",
@@ -266,6 +330,10 @@
           "shape": [1, 4],
           "offset": 16,
           "size": 16,
+          "metal": {
+            "offset": 16,
+            "size": 16
+          },
           "annotations": [
             {
               "kind": "UIColor"
@@ -282,6 +350,10 @@
           "shape": [1, 2],
           "offset": 32,
           "size": 8,
+          "metal": {
+            "offset": 32,
+            "size": 8
+          },
           "annotations": [
             {
               "kind": "UIHidden"

@@ -4,8 +4,8 @@
 
 namespace sfx {
 
-ParamWriter::ParamWriter(const Package& pkg, const BlockRec& block)
-    : pkg_(&pkg), block_(&block), data_(block.size) {}
+ParamWriter::ParamWriter(const Package& pkg, const BlockRec& block, Target target)
+    : pkg_(&pkg), block_(&block), target_(target), data_(block.size[targetIndex(target)]) {}
 
 const FieldRec* ParamWriter::field(std::string_view name) const {
     for (const auto& f : pkg_->fields(*block_))
@@ -54,11 +54,12 @@ bool ParamWriter::setRaw(std::string_view name, ScalarType type, const uint32_t*
     // 3 rows of 16 bytes = 48), so one element's size over its row count is
     // the row stride.
     const uint32_t scalarBytes = 4;
-    uint32_t elemSize = f->arrayCount ? f->size - (f->arrayCount - 1) * f->arrayStride : f->size;
+    const FieldLayout& l = f->at(target_);
+    uint32_t elemSize = f->arrayCount ? l.size - (f->arrayCount - 1) * l.arrayStride : l.size;
     uint32_t rowBytes = f->cols * scalarBytes;
     uint32_t rowStride = f->rows > 1 ? elemSize / f->rows : rowBytes;
-    uint32_t base = f->offset + element * f->arrayStride;
-    if (rowStride < rowBytes || (f->rows > 1 && elemSize % f->rows != 0) ||
+    uint32_t base = l.offset + element * l.arrayStride;
+    if (rowStride < rowBytes || (f->arrayCount && l.size < (f->arrayCount - 1) * l.arrayStride) || (f->rows > 1 && elemSize % f->rows != 0) ||
         size_t(base) + size_t(f->rows - 1) * rowStride + rowBytes > data_.size()) {
         error_ = "field '" + n + "' has a layout this writer does not handle";
         return false;
@@ -66,6 +67,38 @@ bool ParamWriter::setRaw(std::string_view name, ScalarType type, const uint32_t*
     for (uint32_t r = 0; r < f->rows; ++r)
         std::memcpy(data_.data() + base + r * rowStride, values + r * f->cols, rowBytes);
     return true;
+}
+
+bool ParamWriter::setHandle(std::string_view name, uint64_t handle, uint32_t element) {
+    std::string n(pkg_->str(block_->name));
+    n += '.';
+    n += name;
+    if (target_ != Target::Metal) {
+        error_ = "'" + n + "': resource handles are only written on Metal";
+        return false;
+    }
+    uint32_t blockIndex = uint32_t(block_ - pkg_->blocks().data());
+    for (const auto& b : pkg_->bindings()) {
+        if (b.block != blockIndex || pkg_->str(b.name) != n) continue;
+        if (b.metalOffset == kNone) {
+            error_ = "'" + n + "' is not in the block's argument buffer";
+            return false;
+        }
+        uint32_t count = b.count ? b.count : 1;
+        if (element >= count) {
+            error_ = "'" + n + "' has " + std::to_string(count) + " elements, asked for " + std::to_string(element);
+            return false;
+        }
+        size_t at = size_t(b.metalOffset) + size_t(element) * sizeof(uint64_t);
+        if (at + sizeof(uint64_t) > data_.size()) {
+            error_ = "'" + n + "' lies outside the argument buffer";
+            return false;
+        }
+        std::memcpy(data_.data() + at, &handle, sizeof handle);
+        return true;
+    }
+    error_ = "no resource '" + n + "'";
+    return false;
 }
 
 }  // namespace sfx

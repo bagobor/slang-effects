@@ -86,6 +86,10 @@ public:
     // Global parameters of a linked program.
     bool globals(slang::ProgramLayout* layout, PassLayout& out);
 
+    // Adds the Metal side (slots, argument buffer offsets, Metal field
+    // layouts) to what globals() found, from the same program's Metal layout.
+    bool metal(slang::ProgramLayout* layout, PassLayout& out);
+
     // Entry point checks and varyings.
     bool entryPointUniforms(slang::EntryPointReflection* ep, int line);
     void vertexInputs(slang::EntryPointReflection* ep, std::vector<VertexInputRec>& out);
@@ -99,6 +103,8 @@ private:
     uint32_t block(const std::string& name, slang::TypeLayoutReflection* element, BlockKind kind, uint32_t set,
                    uint32_t binding);
     void addFields(slang::TypeLayoutReflection* t, const std::string& prefix, uint32_t base);
+    bool metalFields(slang::TypeLayoutReflection* t, const std::string& prefix, uint32_t base, const BlockRec& block,
+                     const std::string& blockName, bool inArgumentBuffer, PassLayout& out, uint32_t& extent);
     void addAnnotations(slang::VariableReflection* v, FieldRec& f);
     bool resources(slang::TypeLayoutReflection* t, const std::string& prefix, uint32_t set, uint32_t base,
                    uint32_t blockIdx, PassLayout& out);

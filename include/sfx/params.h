@@ -18,10 +18,13 @@ namespace sfx {
 
 class ParamWriter {
 public:
-    // Zero-filled bytes of block.size.
-    ParamWriter(const Package& pkg, const BlockRec& block);
+    // Zero-filled bytes of the block's size for `target`, laid out by that
+    // target's rules. On Metal a ParameterBlock's bytes are its whole
+    // argument buffer: uniforms plus resource handles (see setHandle).
+    ParamWriter(const Package& pkg, const BlockRec& block, Target target = Target::SpirV);
 
     const BlockRec& block() const { return *block_; }
+    Target target() const { return target_; }
     const FieldRec* field(std::string_view name) const;
 
     // Writes rows * cols values, given row by row (matrix[r][c] at r*cols+c,
@@ -46,6 +49,12 @@ public:
         return setRaw(name, ScalarType::Bool, &u, 1, element);
     }
 
+    // Metal argument buffers: stores a resource's 8-byte handle, given by
+    // the member's name inside the block ("checker"). Textures and samplers
+    // take MTLResourceID (texture.gpuResourceID), buffers their gpuAddress
+    // plus offset. sfx/mtl.h has typed wrappers.
+    bool setHandle(std::string_view name, uint64_t handle, uint32_t element = 0);
+
     std::span<const std::byte> bytes() const { return data_; }
     std::span<std::byte> bytes() { return data_; }
     const std::string& error() const { return error_; }
@@ -55,6 +64,7 @@ private:
 
     const Package* pkg_;
     const BlockRec* block_;
+    Target target_;
     std::vector<std::byte> data_;
     std::string error_;
 };

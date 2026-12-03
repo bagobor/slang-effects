@@ -225,7 +225,7 @@ const PassLayout* Effect::layout(const PassRec& pass) {
     VkPushConstantRange range{};
     if (pass.pushConstantBlock != kNone) {
         l.pushBlock = &pkg_.blocks()[pass.pushConstantBlock];
-        l.pushSize = l.pushBlock->size;
+        l.pushSize = l.pushBlock->size[targetIndex(Target::SpirV)];
         uint32_t passStages = 0;
         for (const auto& s : pkg_.stages(pass)) passStages |= stageBit(s.stage);
         l.pushStages = stageFlags(pass.pushConstantStages ? pass.pushConstantStages : passStages);

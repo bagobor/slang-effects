@@ -100,12 +100,13 @@ void Reflector::addFields(slang::TypeLayoutReflection* t, const std::string& pre
             continue;
         }
         FieldRec f;
-        f.offset = offset;
-        f.size = u32(ft->getSize(ParameterCategory::Uniform));
+        FieldLayout& l = f.layout[targetIndex(Target::SpirV)];
+        l.offset = offset;
+        l.size = u32(ft->getSize(ParameterCategory::Uniform));
         slang::TypeLayoutReflection* et = ft;
         if (ft->getKind() == SKind::Array) {
             f.arrayCount = u32(ft->getElementCount());
-            f.arrayStride = u32(ft->getElementStride(SLANG_PARAMETER_CATEGORY_UNIFORM));
+            l.arrayStride = u32(ft->getElementStride(SLANG_PARAMETER_CATEGORY_UNIFORM));
             et = ft->getElementTypeLayout();
         }
         f.scalar = scalarOf(et->getType());
@@ -130,7 +131,7 @@ uint32_t Reflector::block(const std::string& name, slang::TypeLayoutReflection* 
     r.kind = kind;
     r.set = set;
     r.binding = binding;
-    r.size = u32(element->getSize(ParameterCategory::Uniform));
+    r.size[targetIndex(Target::SpirV)] = u32(element->getSize(ParameterCategory::Uniform));
     r.fieldFirst = u32(b_.fields.size());
     if (element->getKind() == SKind::Struct) addFields(element, "", 0);
     r.fieldCount = u32(b_.fields.size()) - r.fieldFirst;
@@ -237,9 +238,10 @@ bool Reflector::globals(slang::ProgramLayout* layout, PassLayout& out) {
                 ok = false;
             }
             out.pushConstantBlock = bi;
-            if (b_.blocks[bi].size > kMaxPushConstantBytes) {
+            const uint32_t pcSize = b_.blocks[bi].size[targetIndex(Target::SpirV)];
+            if (pcSize > kMaxPushConstantBytes) {
                 ctx_.error(err::PushConstantSize, ctx_.lineOf(name, false),
-                           "'" + name + "': push constants are " + std::to_string(b_.blocks[bi].size) +
+                           "'" + name + "': push constants are " + std::to_string(pcSize) +
                                " bytes; the limit is " + std::to_string(kMaxPushConstantBytes));
                 ok = false;
             }
@@ -266,6 +268,152 @@ bool Reflector::globals(slang::ProgramLayout* layout, PassLayout& out) {
             uint32_t binding = u32(v->getOffset(ParameterCategory::DescriptorTableSlot));
             ok = resource(t, name, set, binding, kNone, out) && ok;
         }
+    }
+    return ok;
+}
+
+// ---------------------------------------------------------------- Metal
+
+namespace {
+
+bool isResourceKind(SKind k) {
+    return k == SKind::Resource || k == SKind::SamplerState || k == SKind::ConstantBuffer ||
+           k == SKind::ShaderStorageBuffer || k == SKind::ParameterBlock || k == SKind::TextureBuffer;
+}
+
+}  // namespace
+
+// Walks a block's element struct in the Metal layout: uniform fields get
+// their Metal offsets, resource members their handle offsets in the
+// argument buffer (`inArgumentBuffer`; otherwise Slang gives them slots of
+// their own, which the package does not describe yet).
+bool Reflector::metalFields(slang::TypeLayoutReflection* t, const std::string& prefix, uint32_t base,
+                            const BlockRec& block, const std::string& blockName, bool inArgumentBuffer,
+                            PassLayout& out, uint32_t& extent) {
+    bool ok = true;
+    for (unsigned i = 0; i < t->getFieldCount(); ++i) {
+        slang::VariableLayoutReflection* fv = t->getFieldByIndex(i);
+        slang::TypeLayoutReflection* ft = fv->getTypeLayout();
+        std::string name = prefix + nameOr(fv->getName(), "?");
+        uint32_t offset = base + u32(fv->getOffset(ParameterCategory::Uniform));
+        if (ft->getKind() == SKind::Struct) {
+            ok = metalFields(ft, name + ".", offset, block, blockName, inArgumentBuffer, out, extent) && ok;
+            continue;
+        }
+        // The block's size is at least the end of its last member.
+        if (inArgumentBuffer || !isResourceKind(ft->getKind()))
+            extent = std::max(extent, offset + u32(ft->getSize(ParameterCategory::Uniform)));
+        slang::TypeLayoutReflection* et = ft->getKind() == SKind::Array ? ft->getElementTypeLayout() : ft;
+        if (isResourceKind(et->getKind())) {
+            std::string full = blockName + "." + name;
+            for (auto& r : out.bindings) {
+                if (b_.str(r.name) != full) continue;
+                if (!inArgumentBuffer) {
+                    ctx_.error(err::Unsupported, ctx_.lineOf(nameOr(fv->getName(), "?"), false),
+                               "'" + full + "': resources inside a ConstantBuffer are not supported on Metal; "
+                               "use a ParameterBlock");
+                    ok = false;
+                } else {
+                    r.metalOffset = offset;
+                }
+            }
+            continue;
+        }
+        for (uint32_t k = 0; k < block.fieldCount; ++k) {
+            FieldRec& f = b_.fields[block.fieldFirst + k];
+            if (b_.str(f.name) != name) continue;
+            FieldLayout& l = f.layout[targetIndex(Target::Metal)];
+            l.offset = offset;
+            l.size = u32(ft->getSize(ParameterCategory::Uniform));
+            if (ft->getKind() == SKind::Array) l.arrayStride = u32(ft->getElementStride(SLANG_PARAMETER_CATEGORY_UNIFORM));
+        }
+    }
+    return ok;
+}
+
+bool Reflector::metal(slang::ProgramLayout* layout, PassLayout& out) {
+    bool ok = true;
+    auto binding = [&](const std::string& name) -> BindingRec* {
+        for (auto& r : out.bindings)
+            if (b_.str(r.name) == name) return &r;
+        return nullptr;
+    };
+    auto unsupported = [&](const std::string& name, const std::string& why) {
+        ctx_.error(err::Unsupported, ctx_.lineOf(name.substr(name.rfind('.') + 1), false),
+                   "'" + name + "': " + why);
+        ok = false;
+    };
+    for (const auto& r : out.bindings)
+        if (r.kind == BindingKind::CombinedTextureSampler)
+            unsupported(std::string(b_.str(r.name)),
+                        "combined texture-samplers are not supported on Metal; use a Texture and a SamplerState");
+    if (!ok) return false;
+
+    for (unsigned i = 0; i < layout->getParameterCount(); ++i) {
+        slang::VariableLayoutReflection* v = layout->getParameterByIndex(i);
+        slang::TypeLayoutReflection* t = v->getTypeLayout();
+        std::string name = nameOr(v->getName(), "?");
+        auto bit = blockIndex_.find(name);
+
+        if (bit != blockIndex_.end()) {
+            BlockRec& blk = b_.blocks[bit->second];
+            const bool argumentBuffer = t->getKind() == SKind::ParameterBlock;
+            slang::TypeLayoutReflection* element = t->getElementTypeLayout();
+            // The program layout gives argument buffer members as element
+            // indices; byte offsets come from laying the type out as a tier 2
+            // argument buffer.
+            if (argumentBuffer) {
+                element = layout->getTypeLayout(element->getType(), slang::LayoutRules::MetalArgumentBufferTier2);
+                if (!element) {
+                    ctx_.error(err::Internal, ctx_.lineOf(name, false), "'" + name + "': no Metal argument buffer layout");
+                    ok = false;
+                    continue;
+                }
+            }
+            uint32_t slot = u32(v->getOffset(ParameterCategory::ConstantBuffer));
+            if (slot >= kMetalBufferSlots) {
+                unsupported(name, "Metal buffer slot " + std::to_string(slot) + " is out of range");
+                continue;
+            }
+            uint32_t extent = 0;
+            if (element->getKind() == SKind::Struct)
+                ok = metalFields(element, "", 0, blk, name, argumentBuffer, out, extent) && ok;
+            uint32_t size = std::max(u32(element->getSize(ParameterCategory::Uniform)), (extent + 15) & ~15u);
+            if (blk.metalBuffer == kNone) {
+                blk.metalBuffer = slot;
+                blk.size[targetIndex(Target::Metal)] = size;
+            } else if (blk.metalBuffer != slot) {
+                ctx_.error(err::Internal, ctx_.lineOf(name, false),
+                           "'" + name + "': Metal buffer slot differs between passes");
+                ok = false;
+            }
+            if (BindingRec* r = binding(name)) r->metalIndex = slot;
+            continue;
+        }
+
+        BindingRec* r = binding(name);
+        if (!r) continue;  // the SPIR-V walk reported anything unsupported already
+        if (t->getKind() == SKind::Array) {
+            // Slang (2026.x) emits no [[texture(n)]] for array parameters.
+            unsupported(name, "arrays of resources outside a ParameterBlock are not supported on Metal; "
+                              "put them in a ParameterBlock");
+            continue;
+        }
+        ParameterCategory c = r->kind == BindingKind::Sampler ? ParameterCategory::SamplerState
+                            : (r->kind == BindingKind::SampledTexture || r->kind == BindingKind::StorageTexture)
+                                ? ParameterCategory::ShaderResource
+                                : ParameterCategory::ConstantBuffer;
+        uint32_t slot = u32(v->getOffset(c));
+        if (slot >= metalSlots(r->kind)) {
+            unsupported(name, "Metal slot " + std::to_string(slot) + " is out of range");
+            continue;
+        }
+        r->metalIndex = slot;
+    }
+    for (const auto& r : out.bindings) {
+        std::string name(b_.str(r.name));
+        if (r.metalIndex == kNone && r.metalOffset == kNone)
+            unsupported(name, "no place in the Metal layout");
     }
     return ok;
 }

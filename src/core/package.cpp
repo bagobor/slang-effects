@@ -174,13 +174,35 @@ bool validate(const std::byte* base, size_t size, std::string& error) {
     for (const auto& vi : view<VertexInputRec>(base, h.vertexInputs))
         ok = ok && v.str(vi.name, "vertex input") && v.str(vi.semantic, "vertex input semantic") &&
              v.en(vi.scalar, countScalarType(), "vertex input type") && vi.components >= 1 && vi.components <= 4;
-    for (const auto& b : view<BindingRec>(base, h.bindings))
+    const auto blocks = view<BlockRec>(base, h.blocks);
+    const auto fields = view<FieldRec>(base, h.fields);
+    for (const auto& b : view<BindingRec>(base, h.bindings)) {
         ok = ok && v.str(b.name, "binding") && v.en(b.kind, countBindingKind(), "binding kind") &&
              v.index(b.block, nBlock, "binding block", true) && (b.stageMask >> kStageCount) == 0 &&
              (b.set < kMaxDescriptorSets || v.fail("binding set number out of range"));
-    for (const auto& b : view<BlockRec>(base, h.blocks))
+        if (!ok) break;
+        // Metal: a handle inside the owning block's argument buffer, or a slot.
+        if (b.metalOffset != kNone) {
+            uint64_t end = uint64_t(b.metalOffset) + uint64_t(b.count ? b.count : 1) * 8;
+            if (b.block == kNone || end > blocks[b.block].size[targetIndex(Target::Metal)])
+                ok = v.fail("binding Metal offset out of range (" + std::to_string(end) + " > " +
+                              std::to_string(b.block == kNone ? 0 : blocks[b.block].size[targetIndex(Target::Metal)]) + ")");
+        }
+        if (b.metalIndex != kNone && b.metalIndex >= metalSlots(b.kind))
+            ok = v.fail("binding Metal slot out of range");
+    }
+    for (const auto& b : blocks) {
         ok = ok && v.str(b.name, "block") && v.str(b.typeName, "block type") &&
-             v.en(b.kind, countBlockKind(), "block kind") && v.sub(b.fieldFirst, b.fieldCount, nField, "block fields");
+             v.en(b.kind, countBlockKind(), "block kind") && v.sub(b.fieldFirst, b.fieldCount, nField, "block fields") &&
+             (b.metalBuffer == kNone || b.metalBuffer < kMetalBufferSlots || v.fail("block Metal buffer out of range"));
+        if (!ok) break;
+        for (const auto& f : fields.subspan(b.fieldFirst, b.fieldCount))
+            for (uint32_t t = 0; t < kTargetCount; ++t) {
+                if (!(h.targetMask & (1u << t))) continue;
+                const FieldLayout& l = f.layout[t];
+                if (uint64_t(l.offset) + l.size > b.size[t]) ok = v.fail("field outside its block");
+            }
+    }
     for (const auto& f : view<FieldRec>(base, h.fields))
         ok = ok && v.str(f.name, "field") && v.en(f.scalar, countScalarType(), "field type") &&
              v.sub(f.annotationFirst, f.annotationCount, nAnn, "field annotations");

@@ -400,6 +400,7 @@ struct Cooker {
     slang::IModule* module;
     PackageBuilder& b;
     Reflector reflector;
+    bool metal = false;  // session target 1 is Metal
     std::map<std::string, Range> codeCache;  // identical code stored once
 
     Range storeCode(slang::IBlob* blob) {
@@ -440,6 +441,15 @@ struct Cooker {
 
         Reflector::PassLayout pl;
         bool ok = reflector.globals(layout, pl);
+        slang::ProgramLayout* metalLayout = nullptr;
+        if (metal && ok) {
+            metalLayout = linked->getLayout(1, diag.writeRef());
+            if (!metalLayout) {
+                ctx.error(err::Compile, eps.front()->line, label + ": no Metal layout\n" + blobText(diag));
+                return false;
+            }
+            ok = reflector.metal(metalLayout, pl);
+        }
         const bool layoutOk = ok;
         rec.pushConstantBlock = pl.pushConstantBlock;
 
@@ -470,6 +480,23 @@ struct Cooker {
             s.entryPoint = b.string(e.name);
             s.code = storeCode(code);
             b.stages.push_back(s);
+
+            if (metalLayout) {
+                ComPtr<slang::IBlob> msl;
+                if (SLANG_FAILED(linked->getEntryPointCode(SlangInt(i), 1, msl.writeRef(), diag.writeRef())) || !msl) {
+                    ctx.error(err::Compile, e.line, "'" + e.name + "': Metal code generation failed\n" + blobText(diag));
+                    ok = false;
+                } else {
+                    // Slang renames entry points whose names MSL reserves (main -> main_0).
+                    const char* mslName = metalLayout->getEntryPointByIndex(i)->getNameOverride();
+                    StageRec m;
+                    m.stage = e.stage;
+                    m.target = Target::Metal;
+                    m.entryPoint = b.string(mslName && *mslName ? mslName : e.name.c_str());
+                    m.code = storeCode(msl);
+                    b.stages.push_back(m);
+                }
+            }
 
             std::span<const uint32_t> words(static_cast<const uint32_t*>(code->getBufferPointer()),
                                             code->getBufferSize() / 4);
@@ -578,15 +605,20 @@ CookResult cook(const CookOptions& options) {
         ctx.source = ss.str();
     }
 
-    // Session: SPIR-V only in M1.
     slang::IGlobalSession* global = globalSession();
     if (!global) {
         ctx.error(err::Internal, 0, "could not create a Slang session");
         return result;
     }
-    slang::TargetDesc target = {};
-    target.format = SLANG_SPIRV;
-    target.profile = global->findProfile("spirv_1_3");
+    bool metal = options.targets & targetBit(Target::Metal);
+    if (options.targets & ~(targetBit(Target::SpirV) | targetBit(Target::Metal))) {
+        ctx.error(err::Internal, 0, "only the SPIR-V and Metal targets are supported");
+        return result;
+    }
+    slang::TargetDesc targets[2] = {};
+    targets[0].format = SLANG_SPIRV;
+    targets[0].profile = global->findProfile("spirv_1_3");
+    targets[1].format = SLANG_METAL;
 
     std::vector<slang::CompilerOptionEntry> compilerOptions;
     {
@@ -616,8 +648,7 @@ CookResult cook(const CookOptions& options) {
     for (const auto& [name, value] : options.defines) macros.push_back({name.c_str(), value.c_str()});
 
     slang::SessionDesc sd = {};
-    sd.targets = &target;
-    sd.targetCount = 1;
+    sd.targets = targets;
     sd.searchPaths = pathPtrs.data();
     sd.searchPathCount = SlangInt(pathPtrs.size());
     sd.preprocessorMacros = macros.data();
@@ -625,18 +656,42 @@ CookResult cook(const CookOptions& options) {
     sd.compilerOptionEntries = compilerOptions.data();
     sd.compilerOptionEntryCount = uint32_t(compilerOptions.size());
 
+    std::string moduleName = sourcePath.stem().string();
+    if (moduleName.empty()) moduleName = "effect";
     ComPtr<slang::ISession> session;
-    if (SLANG_FAILED(global->createSession(sd, session.writeRef()))) {
+    slang::IModule* module = nullptr;
+    std::string diagText;
+    auto load = [&](bool withMetal) {
+        sd.targetCount = withMetal ? 2 : 1;
+        session = nullptr;
+        if (SLANG_FAILED(global->createSession(sd, session.writeRef()))) return false;
+        ComPtr<slang::IBlob> diag;
+        module = session->loadModuleFromSourceString(moduleName.c_str(), options.path.c_str(), ctx.source.c_str(),
+                                                     diag.writeRef());
+        diagText = blobText(diag);
+        return true;
+    };
+    if (!load(metal)) {
         ctx.error(err::Internal, 0, "could not create a Slang session");
         return result;
     }
-
-    std::string moduleName = sourcePath.stem().string();
-    if (moduleName.empty()) moduleName = "effect";
-    ComPtr<slang::IBlob> diag;
-    slang::IModule* module = session->loadModuleFromSourceString(moduleName.c_str(), options.path.c_str(),
-                                                                 ctx.source.c_str(), diag.writeRef());
-    std::string diagText = blobText(diag);
+    // Slang checks every target while loading. When only Metal fails, cook
+    // the SPIR-V side anyway: its checks (an unsupported stage, say) explain
+    // the problem better, and the Metal error is reported if they pass.
+    std::string metalError;
+    if (!module && metal) {
+        std::string metalDiag = diagText;
+        if (!load(false)) {
+            ctx.error(err::Internal, 0, "could not create a Slang session");
+            return result;
+        }
+        if (module) {
+            metal = false;
+            metalError = std::move(metalDiag);
+        } else {
+            diagText = std::move(metalDiag);
+        }
+    }
     if (!module) {
         bool unknownAttribute = diagText.find("31000") != std::string::npos;
         ctx.error(unknownAttribute ? err::UnknownAttribute : err::Compile, slangLine(diagText), diagText);
@@ -706,8 +761,8 @@ CookResult cook(const CookOptions& options) {
 
     PackageBuilder b;
     b.source = b.string(sourcePath.filename().string());
-    b.targetMask = 1u << uint32_t(Target::SpirV);
-    Cooker cooker{ctx, session.get(), module, b, Reflector(b, ctx), {}};
+    b.targetMask = targetBit(Target::SpirV) | (metal ? targetBit(Target::Metal) : 0);
+    Cooker cooker{ctx, session.get(), module, b, Reflector(b, ctx), metal, {}};
     for (size_t i = 0; i < passes.size(); ++i) {
         const PassInfo& p = passes[i];
         // New technique when the name changes (passes are grouped by technique).
@@ -721,6 +776,10 @@ CookResult cook(const CookOptions& options) {
         b.techniques.back().passCount = uint32_t(b.passes.size()) - b.techniques.back().passFirst;
     }
     if (!ok || ctx.failed()) return result;
+    if (!metalError.empty()) {
+        ctx.error(err::Compile, slangLine(metalError), "Metal: " + metalError);
+        return result;
+    }
 
     result.package = b.finish();
     result.ok = true;

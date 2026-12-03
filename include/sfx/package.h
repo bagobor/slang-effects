@@ -19,7 +19,7 @@
 namespace sfx {
 
 inline constexpr uint32_t kMagic = 0x50584653;  // "SFXP"
-inline constexpr uint32_t kVersion = 1;
+inline constexpr uint32_t kVersion = 2;
 inline constexpr uint32_t kMaxColorTargets = 8;
 // Highest descriptor set number + 1 a package may use (Vulkan devices give
 // at least 4 and at most a few dozen; the reader refuses anything above).
@@ -31,6 +31,12 @@ inline constexpr uint32_t kNone = 0xFFFFFFFFu;
 
 enum class Target : uint32_t { SpirV = 0, Metal = 1, Wgsl = 2 };
 inline constexpr uint32_t kTargetCount = 3;
+inline constexpr uint32_t targetBit(Target t) { return 1u << static_cast<uint32_t>(t); }
+inline constexpr size_t targetIndex(Target t) { return static_cast<size_t>(t); }
+// Metal's buffer argument table has 31 entries (0..30).
+inline constexpr uint32_t kMetalBufferSlots = 31;
+inline constexpr uint32_t kMetalTextureSlots = 128;
+inline constexpr uint32_t kMetalSamplerSlots = 16;
 
 enum class Stage : uint32_t { Vertex = 0, Fragment = 1, Compute = 2 };
 inline constexpr uint32_t kStageCount = 3;
@@ -61,6 +67,17 @@ enum class BindingKind : uint32_t {
     StorageBuffer,          // RWStructuredBuffer, RWByteAddressBuffer
     ReadOnlyStorageBuffer,  // StructuredBuffer, ByteAddressBuffer
 };
+
+// Size of the Metal argument table a binding of this kind sits in.
+inline constexpr uint32_t metalSlots(BindingKind k) {
+    switch (k) {
+    case BindingKind::Sampler: return kMetalSamplerSlots;
+    case BindingKind::SampledTexture:
+    case BindingKind::StorageTexture:
+    case BindingKind::CombinedTextureSampler: return kMetalTextureSlots;
+    default: return kMetalBufferSlots;
+    }
+}
 
 enum class BlockKind : uint32_t { ParameterBlock, ConstantBuffer, PushConstant };
 
@@ -170,6 +187,13 @@ struct VertexInputRec {
     uint32_t components = 4;
 };
 
+// Where a parameter sits differs per target:
+// - SPIR-V: descriptor set and binding.
+// - Metal: a ParameterBlock is an argument buffer; its uniforms and its
+//   resources' handles (MTLResourceID / GPU address, 8 bytes each) live in
+//   it at metalOffset. Anything else has its own slot, metalIndex, in the
+//   buffer, texture or sampler table its kind uses. A ParameterBlock's own
+//   binding ("material") has metalIndex = the argument buffer's buffer slot.
 struct BindingRec {
     Str name;           // "material.baseColor" for a block member
     uint32_t set = 0, binding = 0;
@@ -177,6 +201,8 @@ struct BindingRec {
     uint32_t count = 1; // array size; 0 = unbounded
     uint32_t stageMask = 0;  // stages whose code uses it
     uint32_t block = kNone;  // owning block, if any
+    uint32_t metalIndex = kNone;   // slot in the kind's argument table
+    uint32_t metalOffset = kNone;  // byte offset in the block's argument buffer
 };
 
 struct BlockRec {
@@ -185,17 +211,30 @@ struct BlockRec {
     BlockKind kind = BlockKind::ParameterBlock;
     uint32_t set = kNone;      // ParameterBlock / ConstantBuffer
     uint32_t binding = kNone;  // its uniform buffer, kNone if it has no uniforms
-    uint32_t size = 0;         // uniform bytes
+    // Bytes per target: the uniform buffer (SPIR-V), or the whole argument
+    // buffer including resource handles (Metal ParameterBlock). 0 for a
+    // target the package was not cooked for.
+    uint32_t size[kTargetCount] = {};
+    uint32_t metalBuffer = kNone;  // buffer slot on Metal
     uint32_t fieldFirst = 0, fieldCount = 0;
+};
+
+// Uniform layout rules differ per target (an array of float has a 16-byte
+// stride in a Vulkan uniform buffer and 4 on Metal; float3 takes 12 or 16
+// bytes), so every field records its place for each target.
+struct FieldLayout {
+    uint32_t offset = 0, size = 0, arrayStride = 0;
 };
 
 struct FieldRec {
     Str name;           // dotted path inside the block
     ScalarType scalar = ScalarType::Float32;
     uint32_t rows = 1, cols = 1;
-    uint32_t offset = 0, size = 0;
-    uint32_t arrayCount = 0, arrayStride = 0;  // arrayCount 0 = not an array
+    uint32_t arrayCount = 0;  // 0 = not an array
+    FieldLayout layout[kTargetCount];
     uint32_t annotationFirst = 0, annotationCount = 0;
+
+    const FieldLayout& at(Target t) const { return layout[targetIndex(t)]; }
 };
 
 struct AnnotationRec {
@@ -267,6 +306,7 @@ private:
 class PackageBuilder {
 public:
     Str string(std::string_view s);
+    std::string_view str(Str s) const { return std::string_view(strings_).substr(s.offset, s.size); }
     Range code(std::span<const std::byte> bytes);  // 4-byte aligned
 
     std::vector<TechniqueRec> techniques;

@@ -25,7 +25,8 @@ options:
   -D <name>[=<value>]   preprocessor define
   --depfile <file>      write a Make-style depfile of the files read
   --sfx-dir <dir>       where `import sfx;` is found (default: built in)
-  --target spirv        code target (only spirv for now)
+  --target <list>       code targets, comma-separated: spirv, metal
+                        (default: spirv,metal; spirv is always cooked)
   -h, --help
 )";
 
@@ -89,8 +90,17 @@ int main(int argc, char** argv) {
         } else if (a == "--sfx-dir") {
             opts.sfxModuleDir = next();
         } else if (a == "--target") {
-            std::string t = next();
-            if (t != "spirv") return fail("target '" + t + "' is not supported yet (only spirv)");
+            // Comma-separated; SPIR-V is always included.
+            std::string list = next();
+            opts.targets = sfx::targetBit(sfx::Target::SpirV);
+            for (size_t at = 0; at <= list.size();) {
+                size_t comma = list.find(',', at);
+                std::string t = list.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+                if (t == "metal") opts.targets |= sfx::targetBit(sfx::Target::Metal);
+                else if (t != "spirv") return fail("unknown target '" + t + "' (spirv, metal)");
+                if (comma == std::string::npos) break;
+                at = comma + 1;
+            }
         } else if (a == "--dump") {
             dump = next();
         } else if (!a.empty() && a[0] == '-') {

@@ -6,14 +6,17 @@
 #   sfx_cook   the cooker, over the Slang API
 #   sfxc       command-line cooker
 #   sfx_vk     Vulkan objects for a package's passes (SFX_BUILD_VK)
+#   sfx_mtl    Metal objects for a package's passes (SFX_BUILD_MTL, Apple only)
 #   sfx_tests  doctest suite (SFX_BUILD_TESTS)
 #   sfx_render_tests  headless Vulkan tests (tests + cooker + sfx_vk)
+#   sfx_mtl_tests     headless Metal tests (tests + cooker + sfx_mtl)
 cmake_minimum_required(VERSION 3.24)
 project(slang_effects LANGUAGES CXX)
 
 option(SFX_BUILD_COOKER "Build the cooker and sfxc (needs the Slang SDK)" ON)
 option(SFX_BUILD_TESTS "Build the tests" ON)
 option(SFX_BUILD_VK "Build sfx_vk (needs the Vulkan headers and loader)" ON)
+option(SFX_BUILD_MTL "Build sfx_mtl (Apple platforms)" ${APPLE})
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,6 +51,15 @@ if(SFX_BUILD_VK)
         list(APPEND SFX_VK_WARNINGS -Wno-missing-field-initializers)
     endif()
     target_compile_options(sfx_vk PRIVATE ${SFX_VK_WARNINGS})
+endif()
+
+# ---------------------------------------------------------------- Metal
+if(SFX_BUILD_MTL)
+    enable_language(OBJCXX)
+    add_library(sfx_mtl src/mtl/mtl.mm)
+    add_library(sfx::mtl ALIAS sfx_mtl)
+    target_link_libraries(sfx_mtl PUBLIC sfx "-framework Metal" "-framework Foundation")
+    target_compile_options(sfx_mtl PRIVATE ${SFX_WARNINGS} -fobjc-arc)
 endif()
 
 # ---------------------------------------------------------------- cooker
@@ -96,7 +108,7 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
     set_target_properties(sfx_tests PROPERTIES BUILD_RPATH "${SFX_SLANG_LIB_DIR}")
     add_test(NAME sfx_tests COMMAND sfx_tests)
 
-    if(SFX_BUILD_VK)
+    if(SFX_BUILD_VK OR SFX_BUILD_MTL)
         # Effects for the render tests, cooked with sfxc at build time.
         set(SFX_RENDER_PKG_DIR "${CMAKE_CURRENT_BINARY_DIR}/render")
         set(render_pkgs)
@@ -114,7 +126,9 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
             list(APPEND render_pkgs "${out}")
         endforeach()
         add_custom_target(sfx_render_pkgs DEPENDS ${render_pkgs})
+    endif()
 
+    if(SFX_BUILD_VK)
         add_executable(sfx_render_tests tests/main.cpp tests/test_render.cpp)
         add_dependencies(sfx_render_tests sfx_render_pkgs)
         target_include_directories(sfx_render_tests PRIVATE "${doctest_SOURCE_DIR}")
@@ -131,5 +145,22 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
             set_tests_properties(sfx_render_tests PROPERTIES
                 ENVIRONMENT "DYLD_FALLBACK_LIBRARY_PATH=${vk_lib_dir}:/usr/local/lib:/usr/lib")
         endif()
+    endif()
+
+    if(SFX_BUILD_MTL)
+        add_executable(sfx_mtl_tests tests/main.cpp tests/test_render_mtl.mm)
+        add_dependencies(sfx_mtl_tests sfx_render_pkgs)
+        target_include_directories(sfx_mtl_tests PRIVATE "${doctest_SOURCE_DIR}" tests)
+        target_link_libraries(sfx_mtl_tests PRIVATE sfx_mtl sfx_cook)
+        target_compile_options(sfx_mtl_tests PRIVATE ${SFX_WARNINGS} -fobjc-arc)
+        target_compile_definitions(sfx_mtl_tests PRIVATE
+            SFX_RENDER_PKG_DIR="${SFX_RENDER_PKG_DIR}"
+            SFX_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
+        set_target_properties(sfx_mtl_tests PROPERTIES BUILD_RPATH "${SFX_SLANG_LIB_DIR}")
+        # The debug layer turns API misuse into a failed run.
+        add_test(NAME sfx_mtl_tests COMMAND sfx_mtl_tests
+            WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+        set_tests_properties(sfx_mtl_tests PROPERTIES
+            ENVIRONMENT "MTL_DEBUG_LAYER=1;MTL_SHADER_VALIDATION=1")
     endif()
 endif()

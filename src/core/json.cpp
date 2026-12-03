@@ -170,6 +170,7 @@ void writeState(Writer& w, const State& s, uint32_t colorTargets) {
 
 std::string toJson(const Package& pkg, const JsonOptions& options) {
     const Header& h = pkg.header();
+    const bool metal = h.targetMask & targetBit(Target::Metal);
     Writer w;
     w.open('{');
     w.kv("format", "sfx-package");
@@ -244,6 +245,13 @@ std::string toJson(const Package& pkg, const JsonOptions& options) {
                 if (b.count != 1) w.kv("count", b.count);
                 w.kv("stages", stageMaskString(b.stageMask));
                 if (b.block != kNone) w.kv("block", pkg.str(pkg.blocks()[b.block].name));
+                if (metal) {
+                    w.key("metal");
+                    w.open('{');
+                    if (b.metalIndex != kNone) w.kv("index", b.metalIndex);
+                    if (b.metalOffset != kNone) w.kv("offset", b.metalOffset);
+                    w.close('}');
+                }
                 w.close('}');
             }
             w.close(']');
@@ -271,7 +279,14 @@ std::string toJson(const Package& pkg, const JsonOptions& options) {
         w.kv("kind", toString(b.kind));
         if (b.set != kNone) w.kv("set", b.set);
         if (b.binding != kNone) w.kv("binding", b.binding);
-        w.kv("size", b.size);
+        w.kv("size", b.size[targetIndex(Target::SpirV)]);
+        if (metal) {
+            w.key("metal");
+            w.open('{');
+            w.kv("buffer", b.metalBuffer);
+            w.kv("size", b.size[targetIndex(Target::Metal)]);
+            w.close('}');
+        }
         w.key("fields");
         w.open('[');
         for (const auto& f : pkg.fields(b)) {
@@ -279,11 +294,21 @@ std::string toJson(const Package& pkg, const JsonOptions& options) {
             w.kv("name", pkg.str(f.name));
             w.kv("type", toString(f.scalar));
             if (f.rows != 1 || f.cols != 1) w.inlineArray("shape", {f.rows, f.cols});
-            w.kv("offset", f.offset);
-            w.kv("size", f.size);
+            const FieldLayout& spv = f.at(Target::SpirV);
+            w.kv("offset", spv.offset);
+            w.kv("size", spv.size);
             if (f.arrayCount) {
                 w.kv("arrayCount", f.arrayCount);
-                w.kv("arrayStride", f.arrayStride);
+                w.kv("arrayStride", spv.arrayStride);
+            }
+            if (metal) {
+                const FieldLayout& m = f.at(Target::Metal);
+                w.key("metal");
+                w.open('{');
+                w.kv("offset", m.offset);
+                w.kv("size", m.size);
+                if (f.arrayCount) w.kv("arrayStride", m.arrayStride);
+                w.close('}');
             }
             if (f.annotationCount) {
                 w.key("annotations");

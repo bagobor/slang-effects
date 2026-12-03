@@ -18,12 +18,13 @@ Status: early. The design and milestones are in [docs/DESIGN.md](docs/DESIGN.md)
 |---|---|
 | M1 | `sfx_cook` + `sfxc` cooker, `SFXP` package, JSON dump; SPIR-V — done |
 | M2 | `sfx` runtime (`ParamWriter`, `StateOverride`) + `sfx_vk`; headless Vulkan render test under validation — done |
-| M3 | MSL + `sfx_mtl`; headless Metal render test — planned (§10.3) |
+| M3 | MSL + `sfx_mtl` (argument buffers); headless Metal render test under API validation — done (§10.3) |
 
 ## Build
 
 Needs CMake 3.24+, a C++20 compiler, the Slang SDK (tested with 2026.17), and
-for `sfx_vk` the Vulkan headers and loader.
+for `sfx_vk` the Vulkan headers and loader. `sfx_mtl` (Apple only) needs a
+Metal 3 GPU.
 
 ```sh
 cmake -S . -B build -G Ninja -DSLANG_ROOT=/path/to/slang
@@ -31,14 +32,15 @@ cmake --build build
 cd build && ctest --output-on-failure
 ```
 
-Options: `SFX_BUILD_COOKER`, `SFX_BUILD_VK`, `SFX_BUILD_TESTS`.
+Options: `SFX_BUILD_COOKER`, `SFX_BUILD_VK`, `SFX_BUILD_MTL`, `SFX_BUILD_TESTS`.
 `SFX_REQUIRE_GPU=1` and `SFX_REQUIRE_VALIDATION=1` make the render tests fail
-instead of skipping when there is no Vulkan device or validation layer.
+instead of skipping when there is no GPU or validation layer.
+`sfxc --target spirv,metal` picks the code targets (both by default).
 
 ## Layout
 
 - `shaders/sfx.slang` — the attributes effects import
-- `include/sfx/`, `src/` — package format, runtime, cooker, Vulkan helper
+- `include/sfx/`, `src/` — package format, runtime, cooker, Vulkan and Metal helpers
 - `tools/sfxc.cpp` — command-line cooker
 - `tests/` — golden fixtures, one error fixture per diagnostic, render tests
 - `spikes/user-attributes/` — the spike that proved the attribute approach

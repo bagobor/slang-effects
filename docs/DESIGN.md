@@ -353,7 +353,7 @@ each deleted more code than it gained.
 | SFX203 | push constants over 128 bytes |
 | SFX204 | over 16 samplers in a stage |
 | SFX205 | more than one push-constant block |
-| SFX206 | unsupported stage or resource type, or a descriptor set above 31 |
+| SFX206 | unsupported stage or resource type, a descriptor set above 31, or (M3) something Metal cannot place: a combined texture-sampler, an array of resources outside a ParameterBlock, a resource inside a ConstantBuffer |
 | SFX900 | internal: reflection and code disagree |
 
 ### 10.2 M2 as built
@@ -394,26 +394,64 @@ each deleted more code than it gained.
 - Verified on MoltenVK 1.4.2 (Apple M5) only; Linux/lavapipe and Windows are
   untested until CI (M6).
 
-### 10.3 M3 plan (not started)
+### 10.3 M3 as built
 
 M3 is the Metal target and its helper only; no project migrates in it (gamegui
 is unscheduled, see §9).
 
-- **Format change.** `BindingRec` holds Vulkan's set and binding only. Metal
-  needs its own slot per binding (buffer, texture or sampler index, from
-  Slang's Metal reflection), and the push-constant block becomes a buffer
-  index for `setBytes`. Bump the package to `SFXP` v2 and store a per-target
-  slot table rather than widen `BindingRec` for every target.
-- **Vertex buffers share Metal's buffer slots** with uniform buffers.
-  `sfx_mtl` places vertex buffer layouts above the highest slot the pass's
-  code uses (counting down from 30), and reports a clash.
-- **Cook MSL** per stage alongside SPIR-V; extend the cook-time limits (31
-  buffers per stage) and add a cross-target test that the layouts agree.
-- **`sfx_mtl`**: `MTLRenderPipelineDescriptor`, `MTLDepthStencilDescriptor`,
-  the vertex descriptor and a binding table, cached like `sfx_vk`.
-- **Proof**: a headless Metal test that draws `tests/render/scene.slang` and
-  runs `fill.slang`, compared to the same analytic reference as
-  `sfx_render_tests`, with Metal API validation on.
+- **Package v2.** Every target is cooked from one Slang session; SPIR-V is
+  always cooked and Metal by default (`CookOptions::targets`, `sfxc --target
+  spirv,metal`). Slang checks every target when it loads a module, so a module
+  Metal cannot take (a geometry stage) is cooked SPIR-V-only and the cook
+  reports the Metal error. `BindingRec` gains `metalIndex` (slot in the
+  buffer, texture or sampler table) and `metalOffset` (byte offset in its
+  block's argument buffer); `BlockRec` gains `size[target]` and
+  `metalBuffer`; `FieldRec` records offset, size and array stride per target,
+  because the rules differ (a `float` array has stride 16 in a Vulkan uniform
+  buffer and 4 on Metal; `float3` takes 12 or 16 bytes). The reader checks
+  every Metal slot against the table it sits in and every offset against its
+  block's Metal size.
+- **Argument buffers, not direct bindings.** Slang lowers a `ParameterBlock`
+  to a Metal 3 tier 2 argument buffer: uniforms inline, then 8-byte handles
+  (`MTLResourceID` for textures and samplers, GPU address for buffers). So a
+  block is one `setBuffer` on Metal as it is one descriptor set on Vulkan, and
+  `ParamWriter(pkg, block, Target::Metal)` fills the whole argument buffer:
+  `set()` for uniforms, `setHandle()` (typed wrappers `sfx::mtl::setTexture`
+  etc.) for resources. The program layout gives argument buffer members as
+  element indices; byte offsets come from re-laying the element type with
+  `LayoutRules::MetalArgumentBufferTier2`. Push-constant and ConstantBuffer
+  blocks are plain buffer slots (`setBytes` works); globals outside blocks get
+  `[[texture(n)]]` / `[[sampler(n)]]` / `[[buffer(n)]]`.
+- **What Metal refuses (SFX206):** combined texture-samplers, arrays of
+  resources outside a ParameterBlock (Slang 2026.17 emits no slot attribute
+  for them), resources inside a ConstantBuffer (they leak to separate slots).
+  Each message says to use a ParameterBlock.
+- **Entry names.** Slang renames `main` to `main_0` in MSL; the package stores
+  `getNameOverride()`.
+- **`sfx_mtl`** (`include/sfx/mtl.h`, Objective-C++, ARC, option
+  `SFX_BUILD_MTL`, on for Apple): libraries from MSL source (cached per code
+  blob), render pipelines cached like `sfx_vk` (pass, resolved state, formats,
+  samples, vertex table) and returned as `RenderPipeline` — pipeline state,
+  depth-stencil state, cull, winding, depth bias and primitive, applied to an
+  encoder in one call. Compute pipelines check the pass's thread group against
+  the device limit. `bindBuffer/bindBytes/bindTexture/bindSampler` take a
+  parameter name and set it in every stage of the pass that reads it; a
+  resource inside an argument buffer is refused with a pointer to
+  `ParamWriter`. `renderStages()` gives the stages for `useResource`.
+- **Vertex buffers** take buffer slots from the top: binding n is slot 30 − n
+  (`vertexBufferSlot`), attribute index = the input's location. A pipeline
+  whose vertex slots reach a parameter slot fails with the slot named.
+- **Clip space.** Metal's NDC y points up, Vulkan's down; the shaders are
+  identical and the application flips y in its projection for one of them
+  (the test negates row 1 of `toClip`). Window-space winding then agrees.
+- **Proof.** `sfx_mtl_tests` (ctest sets `MTL_DEBUG_LAYER=1` and
+  `MTL_SHADER_VALIDATION=1`) draws the same four quads as
+  `sfx_render_tests`, compares against the shared reference in
+  `tests/render/scene_reference.h` and writes `render_scene_mtl.ppm`; runs
+  `fill.slang` through an argument buffer holding a device buffer's address;
+  and builds a Metal pipeline for every pass of every cook fixture. The
+  render-test reference failing with an unflipped `toClip` was checked by hand.
+- Verified on an Apple M5 (macOS 27) only.
 
 ## 11. Testing
 
@@ -434,7 +472,7 @@ is unscheduled, see §9).
 |---|---|
 | User-attribute reflection is lightly documented and could change | The spike is a CI test; pin Slang; latest-release job warns early |
 | WGSL binding remaps differ from what reflection reports | Record what the generated WGSL actually uses (parse its `@binding`s at cook time if needed); M4 proves it against the web build |
-| Metal binding model (argument buffers vs direct) differs from Vulkan sets | Start with direct bindings, recorded per target; argument buffers only if a project needs them |
+| Metal binding model (argument buffers vs direct) differs from Vulkan sets | M3 uses Slang's tier 2 argument buffers for ParameterBlocks (one per block, like a descriptor set) and direct slots for everything else; needs Metal 3 GPUs |
 | Scope grows into an RHI | Non-goals in §3; helpers stay optional and thin; review every new type against them |
 | Slang compile time hurts hot reload | Reload per module in a worker; measure in M5 |
 | Nobody migrates | §9's "done" rule: stop if the first two migrations don't delete code |

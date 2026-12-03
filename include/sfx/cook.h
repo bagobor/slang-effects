@@ -15,6 +15,9 @@ struct CookOptions {
     std::vector<std::string> includeDirs;  // module search paths (sfx.slang's dir is added)
     std::vector<std::pair<std::string, std::string>> defines;
     std::string sfxModuleDir;    // where `import sfx;` is found; empty = built-in default
+    // Code targets, bits of sfx::Target (1 = SPIR-V, 2 = Metal). SPIR-V is
+    // always cooked: its layout is the one every other target is matched to.
+    uint32_t targets = 0x3;
 };
 
 struct Diagnostic {

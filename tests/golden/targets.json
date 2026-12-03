@@ -1,9 +1,10 @@
 {
   "format": "sfx-package",
-  "version": 1,
+  "version": 2,
   "source": "targets.slang",
   "targets": [
-    "spirv"
+    "spirv",
+    "metal"
   ],
   "techniques": [
     {
@@ -18,8 +19,18 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "metal",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
+              "entryPoint": "accumulatePS"
+            },
+            {
+              "stage": "fragment",
+              "target": "metal",
               "entryPoint": "accumulatePS"
             }
           ],
@@ -66,7 +77,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "fragment",
-              "block": "passData"
+              "block": "passData",
+              "metal": {
+                "index": 0
+              }
             }
           ]
         }
@@ -84,8 +98,18 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "metal",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
+              "entryPoint": "opaquePS"
+            },
+            {
+              "stage": "fragment",
+              "target": "metal",
               "entryPoint": "opaquePS"
             }
           ],
@@ -114,7 +138,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "fragment",
-              "block": "passData"
+              "block": "passData",
+              "metal": {
+                "index": 0
+              }
             }
           ]
         },
@@ -127,8 +154,18 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "metal",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
+              "entryPoint": "alphaPS"
+            },
+            {
+              "stage": "fragment",
+              "target": "metal",
               "entryPoint": "alphaPS"
             }
           ],
@@ -163,7 +200,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "fragment",
-              "block": "passData"
+              "block": "passData",
+              "metal": {
+                "index": 0
+              }
             }
           ]
         },
@@ -176,8 +216,18 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "metal",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
+              "entryPoint": "premultipliedPS"
+            },
+            {
+              "stage": "fragment",
+              "target": "metal",
               "entryPoint": "premultipliedPS"
             }
           ],
@@ -212,7 +262,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "fragment",
-              "block": "passData"
+              "block": "passData",
+              "metal": {
+                "index": 0
+              }
             }
           ]
         },
@@ -225,8 +278,18 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "metal",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
+              "entryPoint": "additivePS"
+            },
+            {
+              "stage": "fragment",
+              "target": "metal",
               "entryPoint": "additivePS"
             }
           ],
@@ -261,7 +324,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "fragment",
-              "block": "passData"
+              "block": "passData",
+              "metal": {
+                "index": 0
+              }
             }
           ]
         },
@@ -274,8 +340,18 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "metal",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
+              "entryPoint": "multiplyPS"
+            },
+            {
+              "stage": "fragment",
+              "target": "metal",
               "entryPoint": "multiplyPS"
             }
           ],
@@ -310,7 +386,10 @@
               "binding": 0,
               "kind": "UniformBuffer",
               "stages": "fragment",
-              "block": "passData"
+              "block": "passData",
+              "metal": {
+                "index": 0
+              }
             }
           ]
         }
@@ -325,13 +404,21 @@
       "set": 0,
       "binding": 0,
       "size": 16,
+      "metal": {
+        "buffer": 0,
+        "size": 16
+      },
       "fields": [
         {
           "name": "color",
           "type": "float32",
           "shape": [1, 4],
           "offset": 0,
-          "size": 16
+          "size": 16,
+          "metal": {
+            "offset": 0,
+            "size": 16
+          }
         }
       ]
     }
