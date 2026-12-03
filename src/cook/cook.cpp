@@ -518,6 +518,14 @@ struct Cooker {
             }
         }
 
+        for (const auto& br : pl.bindings)
+            if (br.set >= kMaxDescriptorSets) {
+                ctx.error(err::Unsupported, eps.front()->line,
+                          label + ": a parameter is in set " + std::to_string(br.set) + " binding " + std::to_string(br.binding) +
+                              "; sets go up to " + std::to_string(kMaxDescriptorSets - 1));
+                ok = false;
+            }
+
         // Samplers per stage (Metal's limit; the strictest of the targets).
         for (uint32_t st = 0; st < kStageCount; ++st) {
             uint32_t n = 0;

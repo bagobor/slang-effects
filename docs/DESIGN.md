@@ -353,7 +353,7 @@ each deleted more code than it gained.
 | SFX203 | push constants over 128 bytes |
 | SFX204 | over 16 samplers in a stage |
 | SFX205 | more than one push-constant block |
-| SFX206 | unsupported stage or resource type |
+| SFX206 | unsupported stage or resource type, or a descriptor set above 31 |
 | SFX900 | internal: reflection and code disagree |
 
 ### 10.2 M2 as built

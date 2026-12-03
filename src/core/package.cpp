@@ -176,7 +176,8 @@ bool validate(const std::byte* base, size_t size, std::string& error) {
              v.en(vi.scalar, countScalarType(), "vertex input type") && vi.components >= 1 && vi.components <= 4;
     for (const auto& b : view<BindingRec>(base, h.bindings))
         ok = ok && v.str(b.name, "binding") && v.en(b.kind, countBindingKind(), "binding kind") &&
-             v.index(b.block, nBlock, "binding block", true) && (b.stageMask >> kStageCount) == 0;
+             v.index(b.block, nBlock, "binding block", true) && (b.stageMask >> kStageCount) == 0 &&
+             (b.set < kMaxDescriptorSets || v.fail("binding set number out of range"));
     for (const auto& b : view<BlockRec>(base, h.blocks))
         ok = ok && v.str(b.name, "block") && v.str(b.typeName, "block type") &&
              v.en(b.kind, countBlockKind(), "block kind") && v.sub(b.fieldFirst, b.fieldCount, nField, "block fields");

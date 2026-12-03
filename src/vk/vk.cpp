@@ -157,6 +157,12 @@ bool Effect::buildSetLayouts() {
     std::map<std::pair<uint32_t, uint32_t>, Merged> merged;
     for (const auto& p : pkg_.passes()) {
         for (const auto& b : pkg_.bindings(p)) {
+            // The reader refuses these; a package built in memory may not
+            // have been read. Bounds perSet below.
+            if (b.set >= kMaxDescriptorSets) {
+                fail("binding '" + std::string(pkg_.str(b.name)) + "' is in set " + std::to_string(b.set));
+                return false;
+            }
             if (b.count == 0) {
                 fail("binding '" + std::string(pkg_.str(b.name)) + "' is an unbounded array; not supported yet");
                 return false;

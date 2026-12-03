@@ -217,3 +217,19 @@ TEST_CASE("StateOverride replaces only the fields it sets") {
     CHECK(int(t.topology) == int(sfx::Topology::LineList));
     CHECK(t.setMask == s.setMask);  // the mask still describes the shader's choices
 }
+
+TEST_CASE("reader refuses descriptor set numbers out of range") {
+    // A huge set number would make sfx_vk size its per-set table from
+    // set + 1, which wraps at 0xFFFFFFFF.
+    for (uint32_t set : {sfx::kMaxDescriptorSets, 0xFFFFFFFFu}) {
+        CAPTURE(set);
+        auto bytes = smallPackage();
+        auto pkg = sfx::Package::fromMemory(bytes);
+        REQUIRE(pkg);
+        const auto offset = pkg->header().bindings.offset + offsetof(sfx::BindingRec, set);
+        std::memcpy(bytes.data() + offset, &set, 4);
+        std::string err;
+        CHECK_FALSE(sfx::Package::fromMemory(bytes, &err));
+        CHECK(err.find("set number") != std::string::npos);
+    }
+}

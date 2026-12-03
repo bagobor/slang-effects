@@ -21,6 +21,9 @@ namespace sfx {
 inline constexpr uint32_t kMagic = 0x50584653;  // "SFXP"
 inline constexpr uint32_t kVersion = 1;
 inline constexpr uint32_t kMaxColorTargets = 8;
+// Highest descriptor set number + 1 a package may use (Vulkan devices give
+// at least 4 and at most a few dozen; the reader refuses anything above).
+inline constexpr uint32_t kMaxDescriptorSets = 32;
 inline constexpr uint32_t kNone = 0xFFFFFFFFu;
 
 // ------------------------------------------------------------------ enums
