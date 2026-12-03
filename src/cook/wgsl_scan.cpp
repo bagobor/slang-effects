@@ -74,4 +74,70 @@ std::string patchWgsl(std::string_view text, const WgslUsage& usage, uint32_t pu
     return out;
 }
 
+namespace {
+
+// Offsets of the digits of each "@location(" in [begin, end), in order.
+void locations(const std::string& text, size_t begin, size_t end, std::vector<size_t>& out) {
+    static constexpr std::string_view kLocation = "@location(";
+    for (size_t at = text.find(kLocation, begin); at != std::string::npos && at < end;
+         at = text.find(kLocation, at + 1))
+        out.push_back(at + kLocation.size());
+}
+
+}  // namespace
+
+bool fixWgslVertexLocations(std::string& text, std::string_view entry, std::span<const VertexInputRec> inputs) {
+    const std::string signature = "fn " + std::string(entry) + "(";
+    const size_t fn = text.find(signature);
+    if (fn == std::string::npos) return false;
+    const size_t open = fn + signature.size();
+    // The parameter list: "@builtin(...)" and "@location(...)" nest parens.
+    size_t close = open;
+    for (int depth = 1; close < text.size(); ++close) {
+        if (text[close] == '(') ++depth;
+        else if (text[close] == ')' && --depth == 0) break;
+    }
+    if (close >= text.size()) return false;
+
+    std::vector<size_t> found;
+    size_t param = open;
+    while (param < close) {
+        size_t comma = param;
+        for (int depth = 0; comma < close; ++comma) {
+            if (text[comma] == '(') ++depth;
+            else if (text[comma] == ')') --depth;
+            else if (text[comma] == ',' && depth == 0) break;
+        }
+        const std::string_view p(text.data() + param, comma - param);
+        if (p.find("@location(") != std::string_view::npos) {
+            locations(text, param, comma, found);
+        } else if (p.find("@builtin(") == std::string_view::npos) {
+            // A struct parameter: its located fields, in declaration order.
+            size_t colon = p.rfind(':');
+            if (colon != std::string_view::npos) {
+                std::string_view type = p.substr(colon + 1);
+                while (!type.empty() && type.front() == ' ') type.remove_prefix(1);
+                while (!type.empty() && (type.back() == ' ' || type.back() == '\n')) type.remove_suffix(1);
+                const std::string head = "struct " + std::string(type);
+                size_t s = text.find(head + "\n");
+                if (s == std::string::npos) s = text.find(head + " ");
+                if (s == std::string::npos) return false;
+                const size_t brace = text.find('{', s), end = text.find("};", s);
+                if (brace == std::string::npos || end == std::string::npos || end < brace) return false;
+                locations(text, brace, end, found);
+            }
+        }
+        param = comma + 1;
+    }
+    if (found.size() != inputs.size()) return false;
+    // From the back, so earlier offsets stay valid.
+    for (size_t i = found.size(); i-- > 0;) {
+        const size_t digits = found[i];
+        const size_t paren = text.find(')', digits);
+        if (paren == std::string::npos) return false;
+        text.replace(digits, paren - digits, std::to_string(inputs[i].location));
+    }
+    return true;
+}
+
 }  // namespace sfx::detail

@@ -17,7 +17,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <regex>
+#include <set>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -302,4 +304,60 @@ void cs() {
     CHECK(got == 4);  // float3x3 rows are 16 bytes on Metal too
     CHECK_FALSE(m.setHandle("missing", 1));
     CHECK(m.error().find("no resource") != std::string::npos);
+}
+
+// Slang's WGSL numbers the fields of a struct nested in a vertex input at an
+// explicit [[vk::location]] wrongly (the columns of vulkan-shadow-demo's
+// instance transform: the second lands on the free location 1); the cooker puts
+// back the locations reflection reports, which are also SPIR-V's.
+TEST_CASE("WGSL vertex inputs keep the reflected locations") {
+    sfx::CookOptions o;
+    o.path = "nested_input.slang";
+    o.source = R"(
+import sfx;
+struct Xform { float4 c0; float4 c1; float4 c2; };
+struct VIn {
+    [[vk::location(0)]] float3 position;  // 1 is left free, as in a shadow pass
+    [[vk::location(2)]] Xform xf;         // 2..4, one per column
+    [[vk::location(6)]] float4 color;
+};
+struct VOut { float4 pos : SV_Position; float4 tint; };
+[shader("vertex")] [Pass("t", "main")]
+VOut vs(VIn v) {
+    VOut r;
+    r.pos = v.xf.c0 * v.position.x + v.xf.c1 * v.position.y + v.xf.c2;
+    r.tint = v.color;
+    return r;
+}
+[shader("fragment")] [Pass("t", "main")]
+float4 fs(VOut i) : SV_Target { return i.tint; }
+)";
+    o.targets = sfx::targetBit(sfx::Target::SpirV) | sfx::targetBit(sfx::Target::Wgsl);
+    sfx::CookResult r = sfx::cook(o);
+    INFO(allErrors(r));
+    REQUIRE(r.ok);
+    auto pkg = sfx::Package::fromMemory(r.package);
+    REQUIRE(pkg);
+    const sfx::PassRec* pass = pkg->findPass("t");
+    REQUIRE(pass);
+    const sfx::StageRec* vs = pkg->findStage(*pass, sfx::Stage::Vertex, sfx::Target::Wgsl);
+    REQUIRE(vs);
+    auto code = pkg->code(*vs);
+    const std::string text(reinterpret_cast<const char*>(code.data()), code.size());
+    INFO(text);
+
+    std::map<std::string, uint32_t> wgsl;
+    static const std::regex field(R"(@location\((\d+)\) (\w+)_\d+ :)");
+    for (std::sregex_iterator it(text.begin(), text.end(), field), end; it != end; ++it)
+        wgsl[(*it)[2].str()] = uint32_t(std::stoul((*it)[1].str()));
+    std::set<uint32_t> seen;
+    for (const auto& in : pkg->vertexInputs(*pass)) {
+        std::string name(pkg->str(in.name));
+        std::string leaf = name.substr(name.rfind('.') + 1);
+        CAPTURE(name);
+        REQUIRE(wgsl.count(leaf));
+        CHECK(wgsl[leaf] == in.location);
+        CHECK(seen.insert(in.location).second);
+    }
+    CHECK(seen == std::set<uint32_t>{0, 2, 3, 4, 6});
 }

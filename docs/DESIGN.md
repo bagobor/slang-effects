@@ -272,7 +272,10 @@ Optional helpers, each a separate target:
   a `StateOverride`. Cache by pass + override + formats.
 - `sfx_mtl`: `MTLRenderPipelineDescriptor` and `MTLDepthStencilDescriptor`, the
   vertex descriptor, and a binding table.
-- `sfx_wgpu`: later, for vulkan-shadow-demo's web build.
+- `sfx_wgpu`: per-pass `BindGroupLayout`s and `PipelineLayout`, shader
+  modules, `RenderPipeline`s from formats, the vertex table and a
+  `StateOverride`, and bind groups filled by binding name. Written against
+  `webgpu_cpp.h` (Emscripten's emdawnwebgpu port, or Dawn). See §10.7.
 
 ### 8.1 Hot reload
 
@@ -566,6 +569,48 @@ Khronos validation layer reports nothing in strict mode. With package-wide set
 layouts the fragment stage sees 18 sampled images; the renderer refuses a
 device below that instead of failing later (Apple and desktop GPUs are well
 above it; Vulkan only guarantees 16).
+
+### 10.7 M4 step 3 as built
+
+vulkan-shadow-demo's web build (branch `web-sfx`) cooks `vsd.slang` with sfxc
+(`--target wgsl -DVSD_WEB -DVSD_NO_MULTIVIEW`, a host sfxc built on the way by
+an ExternalProject) and makes every pipeline and bind group through
+`sfx::wgpu::Effect`. Its WGSL renumbering regexes, its per-entry slangc loop,
+its `PipelineDesc` and the blend, write-mask, depth and culling code are gone.
+
+`sfx_wgpu` (new, `SFX_BUILD_WGPU`, off by default):
+
+- Layouts are per pass and hold only the bindings the pass's code reads.
+  One ParameterBlock's whole group would go over WebGPU's per-stage limits
+  (16 sampled textures) where each pass is well inside them. A group below
+  the highest one a pass reads is an empty layout, and needs an empty bind
+  group set; `bindGroup()` makes one.
+- The push block is a uniform buffer at its WGSL group with a dynamic offset:
+  one bind group over a buffer of blocks, the offset picks a draw's.
+- Entries come from `BindingRec::wgslType`, parsed by `sfx::parseWgslType`
+  (core, no WebGPU dependency, unit tested). A multisampled float texture is
+  UnfilterableFloat; `setSampleType()` says so for a non-filterable one
+  (a Depth32Float view read with `textureLoad`).
+- `renderPipeline()` matches vertex attributes by name or semantic, as
+  `sfx::vk` does, declares vertex buffers up to the highest one read, gives
+  colour targets past the pass's own a write mask of zero, and caches by
+  pass, state, formats and attributes.
+
+A cooker fix it needed: slangc's WGSL puts the wrong `@location`s on a nested
+vertex-input struct that follows a gap in locations (the instance matrix
+columns after a skipped normal in the shadow pass: `col1` lands on the free
+location 1). Reflection and SPIR-V are right. The cooker now rewrites the
+vertex entry point's locations to the reflected ones, and fails the cook if
+the counts disagree.
+
+Proof: 14 web captures (MSAA 1 and 4, frosted with and without refraction,
+transparency, textures, materials, variants, depth of field with MSAA 1 and 4,
+frosted, its debug view, eight lights, the glTF helmet) in headless Chrome
+are byte-identical to the regex build's. The native build is untouched.
+
+One package for both builds would need `__target_switch` in place of the
+`VSD_WEB` define and a per-pass target restriction; two cooks of one file are
+simpler for now.
 
 ## 11. Testing
 

@@ -20,13 +20,14 @@ compiler. Status: early. The design and milestones are in [docs/DESIGN.md](docs/
 | M1 | `sfx_cook` + `sfxc` cooker, `SFXP` package, JSON dump; SPIR-V — done |
 | M2 | `sfx` runtime (`ParamWriter`, `StateOverride`) + `sfx_vk`; headless Vulkan render test under validation — done |
 | M3 | MSL + `sfx_mtl` (argument buffers); headless Metal render test under API validation — done (§10.3) |
-| M4 | WGSL with WebGPU bind group layouts in the package — done (§10.5); vsd-render's Vulkan renderer on `sfx::vk`, captures byte-identical — done (§10.6); the demo's web build — next |
+| M4 | WGSL with WebGPU bind group layouts in the package — done (§10.5); vsd-render's Vulkan renderer on `sfx::vk`, captures byte-identical — done (§10.6); the demo's web build on `sfx_wgpu`, captures byte-identical — done (§10.7) |
 
 ## Build
 
 Needs CMake 3.24+, a C++20 compiler, the Slang SDK (tested with 2026.17), and
 for `sfx_vk` the Vulkan headers and loader. `sfx_mtl` (Apple only) needs a
-Metal 3 GPU.
+Metal 3 GPU. `sfx_wgpu` builds under Emscripten (its emdawnwebgpu port) or
+against Dawn named by `SFX_WGPU_TARGET`.
 
 ```sh
 cmake -S . -B build -G Ninja -DSLANG_ROOT=/path/to/slang
@@ -34,7 +35,7 @@ cmake --build build
 cd build && ctest --output-on-failure
 ```
 
-Options: `SFX_BUILD_COOKER`, `SFX_BUILD_VK`, `SFX_BUILD_MTL`, `SFX_BUILD_TESTS`.
+Options: `SFX_BUILD_COOKER`, `SFX_BUILD_VK`, `SFX_BUILD_MTL`, `SFX_BUILD_WGPU` (with `SFX_WGPU_TARGET` outside Emscripten), `SFX_BUILD_TESTS`.
 `SFX_REQUIRE_GPU=1` and `SFX_REQUIRE_VALIDATION=1` make the render tests fail
 instead of skipping when there is no GPU or validation layer.
 `sfxc --target spirv,metal,wgsl` picks the code targets (all three by default);

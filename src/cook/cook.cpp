@@ -591,6 +591,12 @@ struct Cooker {
                                         std::string(static_cast<const char*>(wgsl->getBufferPointer()),
                                                     wgsl->getBufferSize()),
                                         {}};
+                    if (e.stage == Stage::Vertex &&
+                        !fixWgslVertexLocations(pending.text, wgslName && *wgslName ? wgslName : e.name, inputs)) {
+                        ctx.error(err::Internal, e.line,
+                                  "'" + e.name + "': the generated WGSL's vertex inputs do not match reflection");
+                        ok = false;
+                    }
                     pending.usage = scanWgsl(pending.text);
                     wgslUsage = pending.usage;
                     if (!wgslUsage.valid) {

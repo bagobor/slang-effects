@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include "sfx/package.h"
+#include "sfx/wgsl.h"
 
 #include <cstring>
 
@@ -232,4 +233,47 @@ TEST_CASE("reader refuses descriptor set numbers out of range") {
         CHECK_FALSE(sfx::Package::fromMemory(bytes, &err));
         CHECK(err.find("set number") != std::string::npos);
     }
+}
+
+TEST_CASE("WGSL declarations parse into bind group layout needs") {
+    using namespace sfx;
+    CHECK(parseWgslType("uniform")->resource == WgslResource::UniformBuffer);
+    CHECK(parseWgslType("storage")->resource == WgslResource::StorageBuffer);
+    CHECK(parseWgslType("storage, read_write")->resource == WgslResource::StorageBuffer);
+    CHECK(parseWgslType("storage, read")->resource == WgslResource::ReadOnlyStorageBuffer);
+    CHECK(parseWgslType("sampler")->resource == WgslResource::Sampler);
+    CHECK(parseWgslType("sampler_comparison")->resource == WgslResource::ComparisonSampler);
+
+    auto t = parseWgslType("texture_2d<f32>");
+    REQUIRE(t);
+    CHECK(t->resource == WgslResource::Texture);
+    CHECK(t->dimension == WgslDimension::D2);
+    CHECK(t->sampleType == WgslSampleType::Float);
+    CHECK_FALSE(t->multisampled);
+
+    t = parseWgslType("texture_multisampled_2d<f32>");
+    REQUIRE(t);
+    CHECK(t->multisampled);
+    CHECK(parseWgslType("texture_cube_array<u32>")->dimension == WgslDimension::CubeArray);
+    CHECK(parseWgslType("texture_2d_array<i32>")->sampleType == WgslSampleType::Sint);
+
+    t = parseWgslType("texture_depth_cube");
+    REQUIRE(t);
+    CHECK(t->sampleType == WgslSampleType::Depth);
+    CHECK(t->dimension == WgslDimension::Cube);
+    CHECK(parseWgslType("texture_depth_multisampled_2d")->multisampled);
+
+    t = parseWgslType("texture_storage_2d<rgba8unorm, write>");
+    REQUIRE(t);
+    CHECK(t->resource == WgslResource::StorageTexture);
+    CHECK(t->format == "rgba8unorm");
+    CHECK(t->access == WgslAccess::Write);
+    CHECK(parseWgslType("texture_storage_3d<r32float, read_write>")->access == WgslAccess::ReadWrite);
+
+    CHECK_FALSE(parseWgslType(""));
+    CHECK_FALSE(parseWgslType("texture_2d"));
+    CHECK_FALSE(parseWgslType("texture_4d<f32>"));
+    CHECK_FALSE(parseWgslType("texture_2d<f64>"));
+    CHECK_FALSE(parseWgslType("texture_storage_2d<rgba8unorm, sideways>"));
+    CHECK_FALSE(parseWgslType("texture_external"));
 }

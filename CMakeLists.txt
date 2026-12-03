@@ -7,6 +7,8 @@
 #   sfxc       command-line cooker
 #   sfx_vk     Vulkan objects for a package's passes (SFX_BUILD_VK)
 #   sfx_mtl    Metal objects for a package's passes (SFX_BUILD_MTL, Apple only)
+#   sfx_wgpu   WebGPU objects for a package's passes (SFX_BUILD_WGPU; Emscripten's
+#              emdawnwebgpu port, or Dawn named by SFX_WGPU_TARGET)
 #   sfx_tests  doctest suite (SFX_BUILD_TESTS)
 #   sfx_render_tests  headless Vulkan tests (tests + cooker + sfx_vk)
 #   sfx_mtl_tests     headless Metal tests (tests + cooker + sfx_mtl)
@@ -17,6 +19,8 @@ option(SFX_BUILD_COOKER "Build the cooker and sfxc (needs the Slang SDK)" ON)
 option(SFX_BUILD_TESTS "Build the tests" ON)
 option(SFX_BUILD_VK "Build sfx_vk (needs the Vulkan headers and loader)" ON)
 option(SFX_BUILD_MTL "Build sfx_mtl (Apple platforms)" ${APPLE})
+option(SFX_BUILD_WGPU "Build sfx_wgpu (Emscripten, or Dawn via SFX_WGPU_TARGET)" OFF)
+set(SFX_WGPU_TARGET "" CACHE STRING "Outside Emscripten: the CMake target providing webgpu/webgpu_cpp.h (Dawn)")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,7 +38,8 @@ add_library(sfx
     src/core/package.cpp
     src/core/package_builder.cpp
     src/core/json.cpp
-    src/core/params.cpp)
+    src/core/params.cpp
+    src/core/wgsl.cpp)
 add_library(sfx::sfx ALIAS sfx)
 target_include_directories(sfx PUBLIC include)
 target_compile_options(sfx PRIVATE ${SFX_WARNINGS})
@@ -51,6 +56,22 @@ if(SFX_BUILD_VK)
         list(APPEND SFX_VK_WARNINGS -Wno-missing-field-initializers)
     endif()
     target_compile_options(sfx_vk PRIVATE ${SFX_VK_WARNINGS})
+endif()
+
+# ---------------------------------------------------------------- WebGPU
+if(SFX_BUILD_WGPU)
+    add_library(sfx_wgpu src/wgpu/wgpu.cpp)
+    add_library(sfx::wgpu ALIAS sfx_wgpu)
+    target_link_libraries(sfx_wgpu PUBLIC sfx)
+    if(EMSCRIPTEN)
+        target_compile_options(sfx_wgpu PUBLIC --use-port=emdawnwebgpu)
+        target_link_options(sfx_wgpu PUBLIC --use-port=emdawnwebgpu)
+    elseif(SFX_WGPU_TARGET)
+        target_link_libraries(sfx_wgpu PUBLIC ${SFX_WGPU_TARGET})
+    else()
+        message(FATAL_ERROR "SFX_BUILD_WGPU outside Emscripten needs SFX_WGPU_TARGET (a Dawn target)")
+    endif()
+    target_compile_options(sfx_wgpu PRIVATE ${SFX_WARNINGS})
 endif()
 
 # ---------------------------------------------------------------- Metal

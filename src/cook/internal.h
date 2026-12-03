@@ -82,6 +82,12 @@ WgslUsage scanWgsl(std::string_view text);
 // Gives the push constant @group(pushGroup) @binding(0), and turns off the
 // derivative uniformity analysis SPIR-V and MSL do not have.
 std::string patchWgsl(std::string_view text, const WgslUsage& usage, uint32_t pushGroup);
+// Gives the vertex entry point's located inputs, in order, the locations
+// reflection reports. Slang 2026.17 numbers the fields of a struct nested in
+// a vertex input wrongly in WGSL (a float4 column lands on the location of an
+// earlier input) while its reflection, and its SPIR-V, have them right. False
+// if the entry point or its inputs cannot be read, or their count differs.
+bool fixWgslVertexLocations(std::string& text, std::string_view entry, std::span<const VertexInputRec> inputs);
 
 // ---------------------------------------------------------------- reflection
 
