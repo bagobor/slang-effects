@@ -1,6 +1,6 @@
 {
   "format": "sfx-package",
-  "version": 2,
+  "version": 3,
   "source": "compute.slang",
   "targets": [
     "spirv",

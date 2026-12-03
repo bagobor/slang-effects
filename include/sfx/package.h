@@ -19,7 +19,7 @@
 namespace sfx {
 
 inline constexpr uint32_t kMagic = 0x50584653;  // "SFXP"
-inline constexpr uint32_t kVersion = 2;
+inline constexpr uint32_t kVersion = 3;
 inline constexpr uint32_t kMaxColorTargets = 8;
 // Highest descriptor set number + 1 a package may use (Vulkan devices give
 // at least 4 and at most a few dozen; the reader refuses anything above).
@@ -37,6 +37,8 @@ inline constexpr size_t targetIndex(Target t) { return static_cast<size_t>(t); }
 inline constexpr uint32_t kMetalBufferSlots = 31;
 inline constexpr uint32_t kMetalTextureSlots = 128;
 inline constexpr uint32_t kMetalSamplerSlots = 16;
+// WebGPU's default maxBindGroups.
+inline constexpr uint32_t kWgslGroups = 4;
 
 enum class Stage : uint32_t { Vertex = 0, Fragment = 1, Compute = 2 };
 inline constexpr uint32_t kStageCount = 3;
@@ -194,6 +196,8 @@ struct VertexInputRec {
 //   it at metalOffset. Anything else has its own slot, metalIndex, in the
 //   buffer, texture or sampler table its kind uses. A ParameterBlock's own
 //   binding ("material") has metalIndex = the argument buffer's buffer slot.
+// - WGSL: @group and @binding as generated, which can differ from SPIR-V's
+//   set and binding.
 struct BindingRec {
     Str name;           // "material.baseColor" for a block member
     uint32_t set = 0, binding = 0;
@@ -203,6 +207,12 @@ struct BindingRec {
     uint32_t block = kNone;  // owning block, if any
     uint32_t metalIndex = kNone;   // slot in the kind's argument table
     uint32_t metalOffset = kNone;  // byte offset in the block's argument buffer
+    uint32_t wgslGroup = kNone, wgslBinding = kNone;
+    // What a WebGPU bind group layout entry needs, as the WGSL declares it:
+    // "uniform", "storage", "storage, read", "sampler", "sampler_comparison",
+    // or a texture type ("texture_2d<f32>", "texture_depth_cube_array",
+    // "texture_storage_2d<rgba8unorm, write>"). Empty if no stage uses it.
+    Str wgslType;
 };
 
 struct BlockRec {
@@ -216,6 +226,9 @@ struct BlockRec {
     // target the package was not cooked for.
     uint32_t size[kTargetCount] = {};
     uint32_t metalBuffer = kNone;  // buffer slot on Metal
+    // WGSL uniform buffer. A push-constant block is a uniform buffer there,
+    // at one group past the package's highest (fed with a dynamic offset).
+    uint32_t wgslGroup = kNone, wgslBinding = kNone;
     uint32_t fieldFirst = 0, fieldCount = 0;
 };
 

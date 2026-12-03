@@ -179,6 +179,11 @@ bool readAttributes(const Context& ctx, EntryInfo& e, slang::FunctionReflection*
             b.srcAlpha = as<BlendFactor>(r.integer(3, 0, 9, "srcAlpha"));
             b.dstAlpha = as<BlendFactor>(r.integer(4, 0, 9, "dstAlpha"));
             b.alphaOp = as<BlendOp>(r.integer(5, 0, 4, "alphaOp"));
+            // Min and Max ignore the factors on Vulkan and Metal; WebGPU
+            // requires them to be One. Store One so every target agrees.
+            auto minMax = [](BlendOp op) { return op == BlendOp::Min || op == BlendOp::Max; };
+            if (minMax(b.colorOp)) b.srcColor = b.dstColor = BlendFactor::One;
+            if (minMax(b.alphaOp)) b.srcAlpha = b.dstAlpha = BlendFactor::One;
             uint32_t t = uint32_t(r.integer(6, 0, kMaxColorTargets - 1, "target"));
             if (r.ok && r.claim(stateBits::Blend0 << t)) {
                 b.writeMask = s.targets[t].writeMask;
@@ -400,15 +405,63 @@ struct Cooker {
     slang::IModule* module;
     PackageBuilder& b;
     Reflector reflector;
-    bool metal = false;  // session target 1 is Metal
+    int metalTarget = -1, wgslTarget = -1;   // session target indices, -1 = not cooked
     std::map<std::string, Range> codeCache;  // identical code stored once
 
+    // WGSL is stored once every pass is cooked: the push constant's group is
+    // one past the package's highest, which only the last pass settles.
+    struct PendingWgsl {
+        size_t stage;  // index into b.stages
+        std::string text;
+        WgslUsage usage;
+    };
+    std::vector<PendingWgsl> wgslStages;
+
     Range storeCode(slang::IBlob* blob) {
-        std::string bytes(static_cast<const char*>(blob->getBufferPointer()), blob->getBufferSize());
-        auto it = codeCache.find(bytes);
+        return storeCode(std::string(static_cast<const char*>(blob->getBufferPointer()), blob->getBufferSize()));
+    }
+
+    // Places the push constants and stores the WGSL.
+    bool finishWgsl() {
+        uint32_t group = 0;
+        for (const auto& r : b.bindings)
+            if (r.wgslGroup != kNone) group = std::max(group, r.wgslGroup + 1);
+        bool push = false;
+        for (auto& blk : b.blocks)
+            if (blk.kind == BlockKind::PushConstant) {
+                blk.wgslGroup = group;
+                blk.wgslBinding = 0;
+                push = true;
+            }
+        if (push && group >= kWgslGroups) {
+            ctx.error(err::Unsupported, 0,
+                      "push constants need WGSL group " + std::to_string(group) + ", but WebGPU has " +
+                          std::to_string(kWgslGroups) + "; use fewer ParameterBlocks");
+            return false;
+        }
+        // Slang leaves a parameter a pass does not read out of that pass's
+        // WGSL. Take its type from a pass that declares it, so one bind group
+        // layout serves both passes.
+        for (auto& r : b.bindings)
+            if (r.wgslType.size == 0 && r.wgslBinding != kNone)
+                for (const auto& o : b.bindings)
+                    if (o.wgslType.size != 0 && o.name.offset == r.name.offset && o.name.size == r.name.size &&
+                        o.wgslGroup == r.wgslGroup && o.wgslBinding == r.wgslBinding) {
+                        r.wgslType = o.wgslType;
+                        break;
+                    }
+        for (auto& w : wgslStages) {
+            std::string text = patchWgsl(w.text, w.usage, group);
+            b.stages[w.stage].code = storeCode(text);
+        }
+        return true;
+    }
+
+    Range storeCode(const std::string& text) {
+        auto it = codeCache.find(text);
         if (it != codeCache.end()) return it->second;
-        Range r = b.code(std::as_bytes(std::span(bytes.data(), bytes.size())));
-        codeCache.emplace(std::move(bytes), r);
+        Range r = b.code(std::as_bytes(std::span(text.data(), text.size())));
+        codeCache.emplace(text, r);
         return r;
     }
 
@@ -442,13 +495,23 @@ struct Cooker {
         Reflector::PassLayout pl;
         bool ok = reflector.globals(layout, pl);
         slang::ProgramLayout* metalLayout = nullptr;
-        if (metal && ok) {
-            metalLayout = linked->getLayout(1, diag.writeRef());
+        if (metalTarget >= 0 && ok) {
+            metalLayout = linked->getLayout(metalTarget, diag.writeRef());
             if (!metalLayout) {
                 ctx.error(err::Compile, eps.front()->line, label + ": no Metal layout\n" + blobText(diag));
                 return false;
             }
             ok = reflector.metal(metalLayout, pl);
+        }
+        slang::ProgramLayout* wgslLayout = nullptr;
+        if (wgslTarget >= 0 && ok) {
+            wgslLayout = linked->getLayout(wgslTarget, diag.writeRef());
+            if (!wgslLayout) {
+                ctx.error(err::Compile, eps.front()->line, label + ": no WGSL layout\n" + blobText(diag));
+                return false;
+            }
+            if (!reflector.wgslCanGenerate(pl)) return false;
+            ok = reflector.wgsl(wgslLayout, pl);
         }
         const bool layoutOk = ok;
         rec.pushConstantBlock = pl.pushConstantBlock;
@@ -459,8 +522,22 @@ struct Cooker {
         for (size_t i = 0; i < eps.size(); ++i) {
             const EntryInfo& e = *eps[i];
             slang::EntryPointReflection* er = layout->getEntryPointByIndex(i);
-            ok = reflector.entryPointUniforms(er, e.line) && ok;
-            if (e.stage == Stage::Vertex) reflector.vertexInputs(er, inputs);
+            const bool uniformsOk = reflector.entryPointUniforms(er, e.line);
+            ok = uniformsOk && ok;
+            if (e.stage == Stage::Vertex) {
+                std::vector<std::string> matrices;
+                reflector.vertexInputs(er, inputs, &matrices);
+                // Slang gives a matrix input one WGSL location; WGSL allows
+                // only scalars and vectors there.
+                if (wgslLayout && !matrices.empty()) {
+                    for (const auto& m : matrices)
+                        ctx.error(err::Unsupported, e.line,
+                                  "'" + e.name + "': vertex input '" + m +
+                                      "' is a matrix, which WGSL does not allow; use one float4 per row");
+                    ok = false;
+                    continue;
+                }
+            }
             if (e.stage == Stage::Fragment) rec.colorTargets = reflector.colorTargets(er);
             if (e.stage == Stage::Compute) {
                 SlangUInt size[3] = {1, 1, 1};
@@ -498,6 +575,34 @@ struct Cooker {
                 }
             }
 
+            WgslUsage wgslUsage;
+            if (wgslLayout) {
+                ComPtr<slang::IBlob> wgsl;
+                if (SLANG_FAILED(linked->getEntryPointCode(SlangInt(i), wgslTarget, wgsl.writeRef(), diag.writeRef())) ||
+                    !wgsl) {
+                    ctx.error(err::Compile, e.line, "'" + e.name + "': WGSL code generation failed\n" + blobText(diag));
+                    ok = false;
+                } else {
+                    const char* wgslName = wgslLayout->getEntryPointByIndex(i)->getNameOverride();
+                    StageRec w;
+                    w.stage = e.stage;
+                    w.target = Target::Wgsl;
+                    w.entryPoint = b.string(wgslName && *wgslName ? wgslName : e.name.c_str());
+                    PendingWgsl pending{b.stages.size(),
+                                        std::string(static_cast<const char*>(wgsl->getBufferPointer()),
+                                                    wgsl->getBufferSize()),
+                                        {}};
+                    pending.usage = scanWgsl(pending.text);
+                    wgslUsage = pending.usage;
+                    if (!wgslUsage.valid) {
+                        ctx.error(err::Internal, e.line, "'" + e.name + "': generated WGSL could not be read");
+                        ok = false;
+                    }
+                    b.stages.push_back(w);
+                    wgslStages.push_back(std::move(pending));
+                }
+            }
+
             std::span<const uint32_t> words(static_cast<const uint32_t*>(code->getBufferPointer()),
                                             code->getBufferSize() / 4);
             SpirvUsage u = scanSpirv(words);
@@ -521,6 +626,38 @@ struct Cooker {
                     ok = false;
                 }
             }
+            // The same for WGSL, whose numbers differ from SPIR-V's. Slang
+            // drops unused globals per target, so the stages are unioned.
+            for (const auto& [slot, type] : wgslUsage.bindings) {
+                if (!layoutOk || !uniformsOk) break;
+                auto [group, binding] = slot;
+                auto it = std::find_if(pl.bindings.begin(), pl.bindings.end(), [&](const BindingRec& r) {
+                    return r.wgslGroup == group && r.wgslBinding == binding;
+                });
+                if (it != pl.bindings.end()) {
+                    it->stageMask |= stageBit(e.stage);
+                    if (it->wgslType.size == 0) {
+                        it->wgslType = b.string(type);
+                    } else if (b.str(it->wgslType) != type) {
+                        ctx.error(err::Internal, e.line,
+                                  "'" + e.name + "': WGSL declares '" + std::string(b.str(it->name)) + "' as " + type +
+                                      ", another stage as " + std::string(b.str(it->wgslType)));
+                        ok = false;
+                    }
+                    continue;
+                }
+                ctx.error(err::Internal, e.line,
+                          "'" + e.name + "': WGSL uses group " + std::to_string(group) + " binding " +
+                              std::to_string(binding) + ", which reflection did not report");
+                ok = false;
+            }
+            if (wgslUsage.pushConstantLine != std::string_view::npos) {
+                if (rec.pushConstantBlock == kNone) {
+                    ctx.error(err::Internal, e.line, "'" + e.name + "': WGSL has a push constant reflection did not report");
+                    ok = false;
+                }
+                rec.pushConstantStages |= stageBit(e.stage);
+            }
         }
         rec.stageCount = uint32_t(b.stages.size()) - rec.stageFirst;
 
@@ -533,6 +670,16 @@ struct Cooker {
                                   " binding " + std::to_string(pl.bindings[i].binding));
                     ok = false;
                 }
+        if (wgslLayout)
+            for (size_t i = 0; i < pl.bindings.size(); ++i)
+                for (size_t j = i + 1; j < pl.bindings.size(); ++j)
+                    if (pl.bindings[i].wgslGroup == pl.bindings[j].wgslGroup &&
+                        pl.bindings[i].wgslBinding == pl.bindings[j].wgslBinding) {
+                        ctx.error(err::Internal, eps.front()->line,
+                                  label + ": two parameters share WGSL group " + std::to_string(pl.bindings[i].wgslGroup) +
+                                      " binding " + std::to_string(pl.bindings[i].wgslBinding));
+                        ok = false;
+                    }
 
         // Blend and color write must name a target the fragment stage writes.
         for (uint32_t t = 0; t < kMaxColorTargets; ++t) {
@@ -610,15 +757,21 @@ CookResult cook(const CookOptions& options) {
         ctx.error(err::Internal, 0, "could not create a Slang session");
         return result;
     }
-    bool metal = options.targets & targetBit(Target::Metal);
-    if (options.targets & ~(targetBit(Target::SpirV) | targetBit(Target::Metal))) {
-        ctx.error(err::Internal, 0, "only the SPIR-V and Metal targets are supported");
+    if (options.targets >> kTargetCount) {
+        ctx.error(err::Internal, 0, "unknown code target bits " + std::to_string(options.targets));
         return result;
     }
-    slang::TargetDesc targets[2] = {};
-    targets[0].format = SLANG_SPIRV;
-    targets[0].profile = global->findProfile("spirv_1_3");
-    targets[1].format = SLANG_METAL;
+    // Targets besides SPIR-V, in session order after it.
+    std::vector<Target> extra;
+    for (Target t : {Target::Metal, Target::Wgsl})
+        if (options.targets & targetBit(t)) extra.push_back(t);
+    auto targetDesc = [&](Target t) {
+        slang::TargetDesc d = {};
+        d.format = t == Target::SpirV ? SLANG_SPIRV : t == Target::Metal ? SLANG_METAL : SLANG_WGSL;
+        if (t == Target::SpirV) d.profile = global->findProfile("spirv_1_3");
+        return d;
+    };
+    std::vector<slang::TargetDesc> targets;
 
     std::vector<slang::CompilerOptionEntry> compilerOptions;
     {
@@ -648,7 +801,6 @@ CookResult cook(const CookOptions& options) {
     for (const auto& [name, value] : options.defines) macros.push_back({name.c_str(), value.c_str()});
 
     slang::SessionDesc sd = {};
-    sd.targets = targets;
     sd.searchPaths = pathPtrs.data();
     sd.searchPathCount = SlangInt(pathPtrs.size());
     sd.preprocessorMacros = macros.data();
@@ -661,8 +813,11 @@ CookResult cook(const CookOptions& options) {
     ComPtr<slang::ISession> session;
     slang::IModule* module = nullptr;
     std::string diagText;
-    auto load = [&](bool withMetal) {
-        sd.targetCount = withMetal ? 2 : 1;
+    auto load = [&](const std::vector<Target>& with) {
+        targets.assign(1, targetDesc(Target::SpirV));
+        for (Target t : with) targets.push_back(targetDesc(t));
+        sd.targets = targets.data();
+        sd.targetCount = SlangInt(targets.size());
         session = nullptr;
         if (SLANG_FAILED(global->createSession(sd, session.writeRef()))) return false;
         ComPtr<slang::IBlob> diag;
@@ -671,26 +826,32 @@ CookResult cook(const CookOptions& options) {
         diagText = blobText(diag);
         return true;
     };
-    if (!load(metal)) {
+    if (!load(extra)) {
         ctx.error(err::Internal, 0, "could not create a Slang session");
         return result;
     }
-    // Slang checks every target while loading. When only Metal fails, cook
-    // the SPIR-V side anyway: its checks (an unsupported stage, say) explain
-    // the problem better, and the Metal error is reported if they pass.
-    std::string metalError;
-    if (!module && metal) {
-        std::string metalDiag = diagText;
-        if (!load(false)) {
+    // Slang checks every target while loading. When only Metal or WGSL fails,
+    // cook the SPIR-V side anyway: its checks (an unsupported stage, say)
+    // explain the problem better, and the other target's error is reported
+    // if they pass.
+    std::string targetErrors;
+    if (!module && !extra.empty()) {
+        std::string allDiag = diagText;
+        std::vector<Target> working;
+        for (Target t : extra) {
+            if (!load({t})) {
+                ctx.error(err::Internal, 0, "could not create a Slang session");
+                return result;
+            }
+            if (module) working.push_back(t);
+            else targetErrors += std::string(t == Target::Metal ? "Metal: " : "WGSL: ") + diagText;
+        }
+        if (!load(working)) {
             ctx.error(err::Internal, 0, "could not create a Slang session");
             return result;
         }
-        if (module) {
-            metal = false;
-            metalError = std::move(metalDiag);
-        } else {
-            diagText = std::move(metalDiag);
-        }
+        if (module) extra = working;
+        else diagText = std::move(allDiag), targetErrors.clear();
     }
     if (!module) {
         bool unknownAttribute = diagText.find("31000") != std::string::npos;
@@ -761,8 +922,12 @@ CookResult cook(const CookOptions& options) {
 
     PackageBuilder b;
     b.source = b.string(sourcePath.filename().string());
-    b.targetMask = targetBit(Target::SpirV) | (metal ? targetBit(Target::Metal) : 0);
-    Cooker cooker{ctx, session.get(), module, b, Reflector(b, ctx), metal, {}};
+    b.targetMask = targetBit(Target::SpirV);
+    Cooker cooker{ctx, session.get(), module, b, Reflector(b, ctx), -1, -1, {}, {}};
+    for (size_t i = 0; i < extra.size(); ++i) {
+        b.targetMask |= targetBit(extra[i]);
+        (extra[i] == Target::Metal ? cooker.metalTarget : cooker.wgslTarget) = int(i + 1);
+    }
     for (size_t i = 0; i < passes.size(); ++i) {
         const PassInfo& p = passes[i];
         // New technique when the name changes (passes are grouped by technique).
@@ -775,9 +940,10 @@ CookResult cook(const CookOptions& options) {
         ok = cooker.pass(p, uint32_t(b.techniques.size() - 1), entries) && ok;
         b.techniques.back().passCount = uint32_t(b.passes.size()) - b.techniques.back().passFirst;
     }
+    if (ok && cooker.wgslTarget >= 0) ok = cooker.finishWgsl();
     if (!ok || ctx.failed()) return result;
-    if (!metalError.empty()) {
-        ctx.error(err::Compile, slangLine(metalError), "Metal: " + metalError);
+    if (!targetErrors.empty()) {
+        ctx.error(err::Compile, slangLine(targetErrors), targetErrors);
         return result;
     }
 

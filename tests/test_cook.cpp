@@ -53,6 +53,15 @@ sfx::CookResult cookFile(const fs::path& p) {
     o.path = fs::relative(p, kTests).string();
     o.source = readText(p);
     o.includeDirs.push_back(p.parent_path().string());
+    // `// targets: spirv,metal` limits a fixture to those targets.
+    static const std::regex targetsRe(R"(//\s*targets:\s*([a-z,]+))");
+    std::smatch m;
+    if (std::regex_search(o.source, m, targetsRe)) {
+        std::string list = m[1].str();
+        o.targets = sfx::targetBit(sfx::Target::SpirV);
+        if (list.find("metal") != std::string::npos) o.targets |= sfx::targetBit(sfx::Target::Metal);
+        if (list.find("wgsl") != std::string::npos) o.targets |= sfx::targetBit(sfx::Target::Wgsl);
+    }
     return sfx::cook(o);
 }
 
@@ -73,26 +82,30 @@ TEST_CASE("fixtures cook and match their golden JSON") {
         INFO(err);
         REQUIRE(pkg);
 
-        // Every stage is cooked for both targets. SPIR-V is real SPIR-V and
-        // MSL text; both contain the entry point the package names.
-        CHECK(pkg->header().targetMask == (sfx::targetBit(sfx::Target::SpirV) | sfx::targetBit(sfx::Target::Metal)));
+        // Every stage is cooked for every target: SPIR-V words, MSL and WGSL
+        // text, each containing the entry point the package names.
+        const uint32_t mask = pkg->header().targetMask;
+        CHECK(mask == (readText(f).find("// targets:") == std::string::npos ? 0x7u : 0x3u));
         for (const auto& p : pkg->passes())
             for (const auto& s : pkg->stages(p))
-                CHECK(pkg->findStage(p, s.stage, s.target == sfx::Target::SpirV ? sfx::Target::Metal
-                                                                                : sfx::Target::SpirV) != nullptr);
+                for (auto t : {sfx::Target::SpirV, sfx::Target::Metal, sfx::Target::Wgsl})
+                    CHECK((pkg->findStage(p, s.stage, t) != nullptr) == bool(mask & sfx::targetBit(t)));
         for (const auto& s : pkg->stages()) {
+            auto code = pkg->code(s);
+            std::string_view text(reinterpret_cast<const char*>(code.data()), code.size());
             if (s.target == sfx::Target::Metal) {
-                auto code = pkg->code(s);
-                std::string_view text(reinterpret_cast<const char*>(code.data()), code.size());
                 CHECK(text.find("#include <metal_stdlib>") != std::string_view::npos);
                 CHECK(text.find(std::string(pkg->str(s.entryPoint)) + "(") != std::string_view::npos);
+                continue;
+            }
+            if (s.target == sfx::Target::Wgsl) {
+                CHECK(text.find("fn " + std::string(pkg->str(s.entryPoint)) + "(") != std::string_view::npos);
                 continue;
             }
             auto words = pkg->spirv(s);
             REQUIRE(words.size() > 5);
             CHECK(words[0] == 0x07230203u);
-            std::string_view bytes(reinterpret_cast<const char*>(words.data()), words.size() * 4);
-            CHECK(bytes.find(pkg->str(s.entryPoint)) != std::string_view::npos);
+            CHECK(text.find(pkg->str(s.entryPoint)) != std::string_view::npos);
         }
 
         std::string json = sfx::toJson(*pkg);

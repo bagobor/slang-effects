@@ -2,6 +2,7 @@
 //
 //   sfxc [options] effect.slang
 //   sfxc --dump effect.sfxpkg            print a package as JSON
+//   sfxc --extract <dir> effect.sfxpkg   write each stage's code to <dir>
 #include "sfx/cook.h"
 #include "sfx/package.h"
 
@@ -16,6 +17,7 @@ namespace {
 
 const char* kUsage = R"(usage: sfxc [options] <effect.slang>
        sfxc --dump <effect.sfxpkg>
+       sfxc --extract <dir> <effect.sfxpkg>   code as <entry point>.spv/.metal/.wgsl
 
 options:
   -o, --out <file>      package to write (default: <input>.sfxpkg)
@@ -25,8 +27,8 @@ options:
   -D <name>[=<value>]   preprocessor define
   --depfile <file>      write a Make-style depfile of the files read
   --sfx-dir <dir>       where `import sfx;` is found (default: built in)
-  --target <list>       code targets, comma-separated: spirv, metal
-                        (default: spirv,metal; spirv is always cooked)
+  --target <list>       code targets, comma-separated: spirv, metal, wgsl
+                        (default: all three; spirv is always cooked)
   -h, --help
 )";
 
@@ -56,7 +58,7 @@ int fail(const std::string& msg) {
 
 int main(int argc, char** argv) {
     sfx::CookOptions opts;
-    std::string out, json, depfile, dump;
+    std::string out, json, depfile, dump, extract;
     bool jsonCode = false;
 
     for (int i = 1; i < argc; ++i) {
@@ -97,12 +99,15 @@ int main(int argc, char** argv) {
                 size_t comma = list.find(',', at);
                 std::string t = list.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
                 if (t == "metal") opts.targets |= sfx::targetBit(sfx::Target::Metal);
-                else if (t != "spirv") return fail("unknown target '" + t + "' (spirv, metal)");
+                else if (t == "wgsl") opts.targets |= sfx::targetBit(sfx::Target::Wgsl);
+                else if (t != "spirv") return fail("unknown target '" + t + "' (spirv, metal, wgsl)");
                 if (comma == std::string::npos) break;
                 at = comma + 1;
             }
         } else if (a == "--dump") {
             dump = next();
+        } else if (a == "--extract") {
+            extract = next();
         } else if (!a.empty() && a[0] == '-') {
             return fail("unknown option " + a + "\n" + kUsage);
         } else if (opts.path.empty()) {
@@ -120,6 +125,21 @@ int main(int argc, char** argv) {
         auto pkg = sfx::Package::load(dump, &err);
         if (!pkg) return fail(dump + ": " + err);
         std::cout << sfx::toJson(*pkg, jo);
+        return 0;
+    }
+    if (!extract.empty()) {
+        if (opts.path.empty()) return fail("--extract needs a package");
+        std::string err;
+        auto pkg = sfx::Package::load(opts.path, &err);
+        if (!pkg) return fail(opts.path + ": " + err);
+        std::error_code ec;
+        std::filesystem::create_directories(extract, ec);
+        for (const auto& s : pkg->stages()) {
+            const char* ext = s.target == sfx::Target::SpirV ? ".spv" : s.target == sfx::Target::Metal ? ".metal" : ".wgsl";
+            std::string path = (std::filesystem::path(extract) / (std::string(pkg->str(s.entryPoint)) + ext)).string();
+            auto code = pkg->code(s);
+            if (!writeFile(path, code.data(), code.size())) return fail("cannot write " + path);
+        }
         return 0;
     }
     if (opts.path.empty()) {

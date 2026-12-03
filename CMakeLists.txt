@@ -69,7 +69,8 @@ if(SFX_BUILD_COOKER)
     add_library(sfx_cook
         src/cook/cook.cpp
         src/cook/reflect.cpp
-        src/cook/spirv_scan.cpp)
+        src/cook/spirv_scan.cpp
+        src/cook/wgsl_scan.cpp)
     add_library(sfx::cook ALIAS sfx_cook)
     target_include_directories(sfx_cook PUBLIC include PRIVATE src)
     target_link_libraries(sfx_cook PUBLIC sfx PRIVATE sfx::slang)

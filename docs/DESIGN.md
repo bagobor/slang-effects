@@ -312,7 +312,7 @@ each deleted more code than it gained.
 | M1 | `sfx_cook` + `sfxc` + package + JSON dump; SPIR-V only | done: `tests/golden/`, `tests/errors/` (see §10.1) |
 | M2 | `sfx` runtime + `sfx_vk`; headless render test | done: `tests/test_render.cpp` (see §10.2) |
 | M3 | MSL + `sfx_mtl` | headless Metal render matches the Vulkan test's reference; layouts agree across targets |
-| M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted |
+| M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted (step 1, WGSL, done: §10.5) |
 | M5 | Hot reload; fxforge migration | edit-reload test in the editor's `--input` harness |
 | M6 | Public release | CI on macOS, Linux (lavapipe), Windows; docs; examples |
 
@@ -452,6 +452,88 @@ is unscheduled, see §9).
   and builds a Metal pipeline for every pass of every cook fixture. The
   render-test reference failing with an unflipped `toClip` was checked by hand.
 - Verified on an Apple M5 (macOS 27) only.
+
+### 10.4 M4 plan
+
+M4 is three steps, each one landing on its own:
+
+1. **WGSL target in the cooker** (this repo). Package v3 records, per
+   binding, the WGSL `@group`/`@binding` Slang generated (read from the WGSL
+   program layout, then checked against the declarations in the generated
+   text), WGSL field layouts and block sizes. What Slang 2026.17 gets wrong
+   is the cooker's job, not the application's:
+   - push constants come out as a bare `var<uniform>` with no binding and an
+     std430 struct. The cooker gives them `@group(G) @binding(0)`, where G is
+     one past the highest group the package uses, and records it on the
+     block; the application feeds them from a dynamic-offset uniform buffer.
+     A push-constant block whose layout is not a valid WGSL uniform buffer
+     (an array with a stride that is not a multiple of 16) is an error;
+   - a combined sampler inside a `ParameterBlock` crashes slangc's WGSL
+     back end, and a matrix vertex input becomes one `mat4x4` location,
+     which WGSL forbids. Both are SFX206 on WGSL, as combined samplers
+     already are on Metal: one rule, "a Texture and a SamplerState", for
+     every target but SPIR-V;
+   - WGSL's uniformity analysis rejects derivatives in branches SPIR-V and
+     MSL accept; the cooker prepends `diagnostic(off, derivative_uniformity)`
+     so the same source compiles everywhere.
+   Proof: golden JSON with WGSL layouts, a cook test that every generated
+   declaration is one the package records, and every fixture's WGSL compiled
+   and given a pipeline by a browser's WebGPU (Chromium/Dawn), since no WGSL
+   validator ships with the build.
+2. **vsd-render shaders and Vulkan renderer.** `vsd.slang` moves from
+   `[[technique]]` and `[[vk::binding]]` to `[Pass]` and per-frame/per-
+   material `ParameterBlock`s with separate textures and samplers (the
+   multiview and no-multiview variants become two cooks of one file with a
+   define). `ShaderCatalog`, `ExtractTechniques.cmake` and the state code in
+   `createPipelines` give way to `sfx::vk::Effect`. Waits for vsd-render's
+   open PR 1 (scene draw hook) to merge, since both touch the renderer.
+3. **The demo's web build** reads the same `.sfxpkg`: its regexes and its
+   `PipelineDesc` go; bind group layouts and pipelines come from the
+   package, through a thin `sfx_wgpu` helper (webgpu.h, the subset
+   emdawnwebgpu exposes) if the code it saves is worth one.
+
+Proof for steps 2 and 3: the demo's deterministic `--frames/--screenshot`
+captures, native and web, byte-identical (or, where a sampler split changes
+filtering, diffed and explained) before and after.
+
+### 10.5 M4 step 1 as built
+
+The cooker writes WGSL next to SPIR-V and MSL (`sfxc --target` defaults to
+all three); the package is version 3.
+
+- Each binding records its WGSL `[group, binding]` and the declaration type
+  the generated text uses (`"uniform"`, `"storage, read"`, `"sampler"`,
+  `"texture_2d<f32>"`, `"texture_storage_2d<rgba32float, write>"`…), which
+  is all a `GPUBindGroupLayoutEntry` needs. Blocks record their WGSL binding
+  and size (rounded up to 16), fields their WGSL offset and size. The cooker
+  reads the declarations back from every generated stage and checks them
+  against the layout; a disagreement is SFX900.
+- A parameter a pass does not read is missing from that pass's WGSL. Its
+  type is taken from a pass that declares it, so one bind group layout
+  serves every pass that shares a `ParameterBlock`.
+- Push constants get `@binding(0) @group(G)`, G one past the highest group
+  in the package (SFX206 when that is 4 or more). Their struct is std430
+  with `@align`, which agrees with the reflected offsets; an array with a
+  stride that is not a multiple of 16, or a nested struct not on a 16-byte
+  offset, is SFX206 (`wgsl_push_array`, `wgsl_push_struct`).
+- SFX206 on WGSL: combined samplers (checked before any code is generated:
+  slangc crashes on one in a `ParameterBlock`), arrays of resources
+  (`wgsl_resource_array`: WGSL has no `binding_array` in WebGPU), and matrix
+  vertex inputs (`wgsl_matrix_input`). A fixture can say `// targets:
+  spirv,metal` to be cooked without WGSL (`compute.slang` keeps its texture
+  array that way).
+- Min and Max blend operations store factors One: Vulkan and Metal ignore
+  them there, WebGPU requires One.
+- `diagnostic(off, derivative_uniformity);` heads every WGSL stage.
+- `sfxc --extract <dir> <pkg>` writes each stage's code to a file.
+
+Proof: golden JSON with the WGSL records; error fixtures for each rule; and
+`tests/webgpu/`, a page built from the cooked fixtures that, in a browser's
+WebGPU, compiles every WGSL module, creates every pass's pipeline with bind
+group layouts made only from the package, and draws `scene.slang` with the
+same draws as the Vulkan and Metal tests. In Chromium (Dawn, Metal back end)
+all 30 checks pass and all 4096 pixels match the reference. The page is run
+by hand; a headless browser in CI is for M6.
 
 ## 11. Testing
 

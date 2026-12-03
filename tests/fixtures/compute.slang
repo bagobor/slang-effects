@@ -1,5 +1,6 @@
 // A compute pass with storage resources and push constants, and arrays in a
-// parameter block.
+// parameter block. WGSL has no resource arrays, so no WGSL.
+// targets: spirv,metal
 import sfx;
 
 struct Particle { float3 position; float life; float3 velocity; float size; };

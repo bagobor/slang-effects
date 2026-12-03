@@ -1,4 +1,5 @@
 // expect-error: SFX204
+// targets: spirv,metal
 import sfx;
 struct M { Texture2D t; SamplerState s[17]; };
 ParameterBlock<M> m;

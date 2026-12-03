@@ -171,6 +171,7 @@ void writeState(Writer& w, const State& s, uint32_t colorTargets) {
 std::string toJson(const Package& pkg, const JsonOptions& options) {
     const Header& h = pkg.header();
     const bool metal = h.targetMask & targetBit(Target::Metal);
+    const bool wgsl = h.targetMask & targetBit(Target::Wgsl);
     Writer w;
     w.open('{');
     w.kv("format", "sfx-package");
@@ -252,6 +253,13 @@ std::string toJson(const Package& pkg, const JsonOptions& options) {
                     if (b.metalOffset != kNone) w.kv("offset", b.metalOffset);
                     w.close('}');
                 }
+                if (wgsl) {
+                    w.key("wgsl");
+                    w.open('{');
+                    w.inlineArray("binding", {b.wgslGroup, b.wgslBinding});
+                    if (!pkg.str(b.wgslType).empty()) w.kv("type", pkg.str(b.wgslType));
+                    w.close('}');
+                }
                 w.close('}');
             }
             w.close(']');
@@ -287,6 +295,13 @@ std::string toJson(const Package& pkg, const JsonOptions& options) {
             w.kv("size", b.size[targetIndex(Target::Metal)]);
             w.close('}');
         }
+        if (wgsl) {
+            w.key("wgsl");
+            w.open('{');
+            if (b.wgslGroup != kNone) w.inlineArray("binding", {b.wgslGroup, b.wgslBinding});
+            w.kv("size", b.size[targetIndex(Target::Wgsl)]);
+            w.close('}');
+        }
         w.key("fields");
         w.open('[');
         for (const auto& f : pkg.fields(b)) {
@@ -308,6 +323,15 @@ std::string toJson(const Package& pkg, const JsonOptions& options) {
                 w.kv("offset", m.offset);
                 w.kv("size", m.size);
                 if (f.arrayCount) w.kv("arrayStride", m.arrayStride);
+                w.close('}');
+            }
+            if (wgsl) {
+                const FieldLayout& g = f.at(Target::Wgsl);
+                w.key("wgsl");
+                w.open('{');
+                w.kv("offset", g.offset);
+                w.kv("size", g.size);
+                if (f.arrayCount) w.kv("arrayStride", g.arrayStride);
                 w.close('}');
             }
             if (f.annotationCount) {

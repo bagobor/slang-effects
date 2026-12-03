@@ -177,7 +177,7 @@ bool validate(const std::byte* base, size_t size, std::string& error) {
     const auto blocks = view<BlockRec>(base, h.blocks);
     const auto fields = view<FieldRec>(base, h.fields);
     for (const auto& b : view<BindingRec>(base, h.bindings)) {
-        ok = ok && v.str(b.name, "binding") && v.en(b.kind, countBindingKind(), "binding kind") &&
+        ok = ok && v.str(b.name, "binding") && v.str(b.wgslType, "binding WGSL type") && v.en(b.kind, countBindingKind(), "binding kind") &&
              v.index(b.block, nBlock, "binding block", true) && (b.stageMask >> kStageCount) == 0 &&
              (b.set < kMaxDescriptorSets || v.fail("binding set number out of range"));
         if (!ok) break;
@@ -190,11 +190,14 @@ bool validate(const std::byte* base, size_t size, std::string& error) {
         }
         if (b.metalIndex != kNone && b.metalIndex >= metalSlots(b.kind))
             ok = v.fail("binding Metal slot out of range");
+        if ((h.targetMask & targetBit(Target::Wgsl)) && (b.wgslGroup >= kWgslGroups || b.wgslBinding == kNone))
+            ok = v.fail("binding WGSL group out of range");
     }
     for (const auto& b : blocks) {
         ok = ok && v.str(b.name, "block") && v.str(b.typeName, "block type") &&
              v.en(b.kind, countBlockKind(), "block kind") && v.sub(b.fieldFirst, b.fieldCount, nField, "block fields") &&
-             (b.metalBuffer == kNone || b.metalBuffer < kMetalBufferSlots || v.fail("block Metal buffer out of range"));
+             (b.metalBuffer == kNone || b.metalBuffer < kMetalBufferSlots || v.fail("block Metal buffer out of range")) &&
+             (b.wgslGroup == kNone || b.wgslGroup < kWgslGroups || v.fail("block WGSL group out of range"));
         if (!ok) break;
         for (const auto& f : fields.subspan(b.fieldFirst, b.fieldCount))
             for (uint32_t t = 0; t < kTargetCount; ++t) {

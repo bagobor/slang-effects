@@ -1,0 +1,249 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sfx WGSL check</title>
+<style>body{font:13px ui-monospace,monospace;margin:16px} .ok{color:#080} .bad{color:#b00} canvas{image-rendering:pixelated;width:256px;border:1px solid #888}</style>
+<h3>sfx WGSL check</h3>
+<pre id="log"></pre>
+<canvas id="img" width="64" height="64"></canvas>
+<script>
+const PACKAGES = /*PACKAGES*/{};
+const logEl = document.getElementById("log");
+const results = { pass: 0, fail: 0, lines: [] };
+function log(ok, msg) {
+  results[ok ? "pass" : "fail"]++;
+  results.lines.push((ok ? "ok   " : "FAIL ") + msg);
+  const s = document.createElement("span");
+  s.className = ok ? "ok" : "bad";
+  s.textContent = (ok ? "ok   " : "FAIL ") + msg + "\n";
+  logEl.appendChild(s);
+}
+
+const kebab = s => s.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+const stageFlags = s => (s || "").split("|").reduce((m, x) =>
+  m | ({ vertex: GPUShaderStage.VERTEX, fragment: GPUShaderStage.FRAGMENT, compute: GPUShaderStage.COMPUTE }[x] || 0), 0);
+
+function layoutEntry(type) {
+  if (type === "uniform") return { buffer: { type: "uniform" } };
+  if (type === "storage") return { buffer: { type: "storage" } };
+  if (type === "storage, read") return { buffer: { type: "read-only-storage" } };
+  if (type === "sampler") return { sampler: { type: "filtering" } };
+  if (type === "sampler_comparison") return { sampler: { type: "comparison" } };
+  let m = type.match(/^texture_storage_(\w+?)<(\w+), (\w+)>$/);
+  if (m) return { storageTexture: { viewDimension: dim(m[1]), format: m[2], access: kebab(m[3].replace("_", "-")) } };
+  m = type.match(/^texture_depth_(multisampled_)?(\w+)$/);
+  if (m) return { texture: { sampleType: "depth", viewDimension: dim(m[2]), multisampled: !!m[1] } };
+  m = type.match(/^texture_(multisampled_)?(\w+?)<(\w+)>$/);
+  if (m) return { texture: { sampleType: { f32: "float", u32: "uint", i32: "sint" }[m[3]], viewDimension: dim(m[2]), multisampled: !!m[1] } };
+  return null;
+}
+function dim(d) { return { "1d": "1d", "2d": "2d", "2d_array": "2d-array", "cube": "cube", "cube_array": "cube-array", "3d": "3d" }[d]; }
+
+function bindGroupLayouts(device, pkg, pass) {
+  const groups = [];
+  const add = (g, b, vis, entry, what) => {
+    if (!entry) throw new Error(what + ": no WebGPU layout for this WGSL type");
+    (groups[g] ||= []).push({ binding: b, visibility: vis, ...entry });
+  };
+  for (const b of pass.bindings || []) {
+    const [g, n] = b.wgsl.binding;
+    if (!b.wgsl.type) { log(false, `${b.name}: no WGSL type`); continue; }
+    let vis = stageFlags(b.stages) || (pass.threadGroup ? GPUShaderStage.COMPUTE : GPUShaderStage.FRAGMENT);
+    add(g, n, vis, layoutEntry(b.wgsl.type), b.name + " (" + b.wgsl.type + ")");
+  }
+  if (pass.pushConstants) {
+    const blk = pkg.blocks.find(x => x.name === pass.pushConstants.block);
+    const [g, n] = blk.wgsl.binding;
+    add(g, n, stageFlags(pass.pushConstants.stages), { buffer: { type: "uniform" } }, "push " + blk.name);
+  }
+  const n = groups.length;
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(device.createBindGroupLayout({ entries: groups[i] || [] }));
+  return out;
+}
+
+function vertexFormat(t, c) {
+  const base = { float32: "float32", uint32: "uint32", int32: "sint32", sint32: "sint32" }[t];
+  return c === 1 ? base : base + "x" + c;
+}
+
+// WebGPU names the color factors "src"/"dst", not "src-color"/"dst-color".
+const factor = f => kebab(f).replace(/-color$/, "");
+function colorTarget(t) {
+  const out = { format: "rgba8unorm", writeMask: t.writeMask };
+  if (t.blend) out.blend = {
+    color: { srcFactor: factor(t.srcColor), dstFactor: factor(t.dstColor), operation: kebab(t.colorOp) },
+    alpha: { srcFactor: factor(t.srcAlpha), dstFactor: factor(t.dstAlpha), operation: kebab(t.alphaOp) },
+  };
+  return out;
+}
+
+function renderDesc(device, pkg, pass, layout, modules, over = {}) {
+  const st = { ...pass.state, ...over };
+  const vs = pass.stages.find(s => s.target === "wgsl" && s.stage === "vertex");
+  const fs = pass.stages.find(s => s.target === "wgsl" && s.stage === "fragment");
+  const buffers = (pass.vertexInputs || []).map(v => ({
+    arrayStride: 16 * Math.ceil(v.components * 4 / 16) || 16,
+    attributes: [{ shaderLocation: v.location, offset: 0, format: vertexFormat(v.type, v.components) }],
+  }));
+  const desc = {
+    layout,
+    vertex: { module: modules[vs.entryPoint], entryPoint: vs.entryPoint, buffers },
+    primitive: {
+      topology: kebab(st.topology),
+      cullMode: st.cull.toLowerCase(),
+      frontFace: st.frontFace === "Clockwise" ? "cw" : "ccw",
+    },
+    depthStencil: {
+      format: "depth32float",
+      depthWriteEnabled: !!st.depthWrite,
+      depthCompare: st.depthTest ? kebab(st.depthCompare) : "always",
+      depthBias: Math.round(st.depthBiasConstant || 0),
+      depthBiasSlopeScale: st.depthBiasSlope || 0,
+    },
+  };
+  if (fs) desc.fragment = { module: modules[fs.entryPoint], entryPoint: fs.entryPoint,
+    targets: (st.targets || []).slice(0, pass.colorTargets).map(colorTarget) };
+  return desc;
+}
+
+async function checkPackage(device, name, { pkg, wgsl }) {
+  const modules = {};
+  for (const [entry, code] of Object.entries(wgsl)) {
+    const m = device.createShaderModule({ code, label: name + "/" + entry });
+    const info = await m.getCompilationInfo();
+    const errs = info.messages.filter(x => x.type === "error");
+    if (errs.length) log(false, `${name}/${entry}.wgsl: ` + errs.map(e => `${e.lineNum}:${e.linePos} ${e.message}`).join("; "));
+    else log(true, `${name}/${entry}.wgsl compiles`);
+    modules[entry] = m;
+  }
+  for (const tech of pkg.techniques) for (const pass of tech.passes) {
+    const id = `${name}: ${tech.name}.${pass.name}`;
+    device.pushErrorScope("validation");
+    let threw = null;
+    try {
+      const bgls = bindGroupLayouts(device, pkg, pass);
+      const layout = device.createPipelineLayout({ bindGroupLayouts: bgls });
+      if (pass.threadGroup) {
+        const cs = pass.stages.find(s => s.target === "wgsl");
+        await device.createComputePipelineAsync({ layout, compute: { module: modules[cs.entryPoint], entryPoint: cs.entryPoint } });
+      } else {
+        await device.createRenderPipelineAsync(renderDesc(device, pkg, pass, layout, modules));
+      }
+    } catch (e) { threw = e; }
+    const err = await device.popErrorScope();
+    if (threw || err) log(false, `${id} pipeline: ${(threw || err).message}`);
+    else log(true, `${id} pipeline with the package's layout`);
+  }
+}
+
+// ---------------------------------------------------------------- scene
+// Same draws as tests/test_render_mtl.mm (and test_render.cpp); WebGPU's clip y points up as Metal's.
+function writeBlock(blk, values) {
+  const buf = new ArrayBuffer(blk.wgsl.size);
+  const f = new Float32Array(buf);
+  for (const [k, v] of Object.entries(values)) {
+    const fld = blk.fields.find(x => x.name === k);
+    f.set(Array.isArray(v) ? v : [v], fld.wgsl.offset / 4);
+  }
+  return buf;
+}
+function expectedPixel(x, y) {
+  const S = 64, top = y < S / 4;
+  if (x < S / 2) { const white = (x < S / 4) === (y < S / 2); return [white ? 255 : 128, 0, top ? 64 : 0, 255]; }
+  return [0, y < S / 2 ? 128 : 255, 128 + (top ? 64 : 0), 255];
+}
+
+async function drawScene(device, { pkg, wgsl }) {
+  const S = 64;
+  const modules = Object.fromEntries(Object.entries(wgsl).map(([e, c]) => [e, device.createShaderModule({ code: c })]));
+  const passes = pkg.techniques[0].passes;
+  const opaque = passes.find(p => p.name === "opaque"), additive = passes.find(p => p.name === "additive");
+  const bgls = bindGroupLayouts(device, pkg, opaque);
+  const layout = device.createPipelineLayout({ bindGroupLayouts: bgls });
+  // The two passes share a layout here; check it is the same shape.
+  const sameLayout = JSON.stringify(additive.bindings.map(b => b.wgsl)) === JSON.stringify(opaque.bindings.filter(b => additive.bindings.some(a => a.name === b.name)).map(b => b.wgsl));
+  if (!sameLayout) log(false, "scene: passes differ in layout");
+
+  const block = n => pkg.blocks.find(b => b.name === n);
+  const ubuf = (data, usage = GPUBufferUsage.UNIFORM) => {
+    const b = device.createBuffer({ size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(b, 0, data);
+    return b;
+  };
+  const frame = ubuf(writeBlock(block("frame"), { toClip: [2, 0, 0, -1, 0, -2, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1] }));
+  const material = ubuf(writeBlock(block("material"), { tint: [1, 1, 1, 1] }));
+  const checker = device.createTexture({ size: [2, 2], format: "rgba8unorm", usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
+  device.queue.writeTexture({ texture: checker }, new Uint8Array([255, 255, 255, 255, 128, 128, 128, 255, 128, 128, 128, 255, 255, 255, 255, 255]), { bytesPerRow: 8 }, [2, 2]);
+  const sampler = device.createSampler({ minFilter: "nearest", magFilter: "nearest" });
+
+  // Each vertex input is its own buffer (renderDesc), stride rounded to 16.
+  const quad = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+  const attr = n => { const a = new Float32Array(6 * 4); quad.forEach((p, i) => a.set(n === 2 ? [1, 1, 1] : p, i * 4)); return ubuf(a, GPUBufferUsage.VERTEX); };
+  const vbufs = opaque.vertexInputs.map(v => attr(v.location));
+
+  const opaquePipe = device.createRenderPipeline(renderDesc(device, pkg, opaque, layout, modules));
+  const addPipe = device.createRenderPipeline(renderDesc(device, pkg, additive, layout, modules));
+  const overlayPipe = device.createRenderPipeline(renderDesc(device, pkg, additive, layout, modules, { depthTest: false }));
+
+  const bgFor = (g, entries) => device.createBindGroup({ layout: bgls[g], entries });
+  const byName = n => opaque.bindings.find(b => b.name === n).wgsl.binding;
+  const g = [];
+  const put = (n, resource) => { const [gi, bi] = byName(n); (g[gi] ||= []).push({ binding: bi, resource }); };
+  put("frame", { buffer: frame });
+  put("material", { buffer: material });
+  put("material.checker", checker.createView());
+  put("material.pointSampler", sampler);
+
+  const drawBlk = block(opaque.pushConstants.block);
+  const draws = [
+    [opaquePipe, [0, 0, 0.5, 1], [1, 0, 0, 1], 0.5],
+    [opaquePipe, [0, 0, 1, 1], [0, 1, 0, 1], 0.7],
+    [addPipe, [0, 0, 1, 1], [0, 0, 0.5, 1], 0.6],
+    [overlayPipe, [0, 0, 1, 0.25], [0, 0, 0.25, 1], 0.9],
+  ];
+  const [pg, pb] = drawBlk.wgsl.binding;
+  const pushGroups = draws.map(([, rect, color, depth]) =>
+    device.createBindGroup({ layout: bgls[pg], entries: [...(g[pg] || []), { binding: pb, resource: { buffer: ubuf(writeBlock(drawBlk, { rect, color, depth })) } }] }));
+  const fixed = [];
+  for (let i = 0; i < bgls.length; i++) if (i !== pg) fixed[i] = bgFor(i, g[i] || []);
+
+  const color = device.createTexture({ size: [S, S], format: "rgba8unorm", usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC });
+  const depth = device.createTexture({ size: [S, S], format: "depth32float", usage: GPUTextureUsage.RENDER_ATTACHMENT });
+  const enc = device.createCommandEncoder();
+  const rp = enc.beginRenderPass({
+    colorAttachments: [{ view: color.createView(), clearValue: [0, 0, 0, 1], loadOp: "clear", storeOp: "store" }],
+    depthStencilAttachment: { view: depth.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
+  });
+  vbufs.forEach((b, i) => rp.setVertexBuffer(i, b));
+  fixed.forEach((bg, i) => bg && rp.setBindGroup(i, bg));
+  draws.forEach(([pipe], i) => { rp.setPipeline(pipe); rp.setBindGroup(pg, pushGroups[i]); rp.draw(6); });
+  rp.end();
+  const read = device.createBuffer({ size: S * S * 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+  enc.copyTextureToBuffer({ texture: color }, { buffer: read, bytesPerRow: S * 4 }, [S, S]);
+  device.queue.submit([enc.finish()]);
+  await read.mapAsync(GPUMapMode.READ);
+  const px = new Uint8Array(read.getMappedRange().slice(0));
+  let bad = 0, first = "";
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const e = expectedPixel(x, y), a = px.subarray((y * S + x) * 4, (y * S + x) * 4 + 4);
+    if (e.some((v, c) => Math.abs(v - a[c]) > 2) && !bad++) first = `(${x},${y}) got ${[...a]} want ${e}`;
+  }
+  log(bad === 0, bad ? `scene: ${bad} pixels differ, first ${first}` : "scene: all 4096 pixels match the reference");
+  const ctx = document.getElementById("img").getContext("2d");
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(px), S, S), 0, 0);
+}
+
+(async () => {
+  try {
+    if (!navigator.gpu) throw new Error("no navigator.gpu (WebGPU needs a secure context)");
+    const adapter = await navigator.gpu.requestAdapter();
+    const device = await adapter.requestDevice();
+    device.addEventListener("uncapturederror", e => log(false, "uncaptured: " + e.error.message));
+    for (const [name, p] of Object.entries(PACKAGES)) await checkPackage(device, name, p);
+    if (PACKAGES.scene) await drawScene(device, PACKAGES.scene);
+  } catch (e) { log(false, "page: " + (e.stack || e)); }
+  results.done = true;
+  window.__sfx = results;
+  document.title = `sfx WGSL check: ${results.pass} ok, ${results.fail} failed`;
+})();
+</script>

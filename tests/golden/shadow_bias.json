@@ -1,10 +1,11 @@
 {
   "format": "sfx-package",
-  "version": 2,
+  "version": 3,
   "source": "shadow_bias.slang",
   "targets": [
     "spirv",
-    "metal"
+    "metal",
+    "wgsl"
   ],
   "techniques": [
     {
@@ -21,6 +22,11 @@
             {
               "stage": "vertex",
               "target": "metal",
+              "entryPoint": "shadowVS"
+            },
+            {
+              "stage": "vertex",
+              "target": "wgsl",
               "entryPoint": "shadowVS"
             }
           ],
@@ -65,6 +71,10 @@
               "block": "object",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             }
           ]
@@ -88,6 +98,11 @@
               "entryPoint": "wireVS"
             },
             {
+              "stage": "vertex",
+              "target": "wgsl",
+              "entryPoint": "wireVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
               "entryPoint": "wirePS"
@@ -95,6 +110,11 @@
             {
               "stage": "fragment",
               "target": "metal",
+              "entryPoint": "wirePS"
+            },
+            {
+              "stage": "fragment",
+              "target": "wgsl",
               "entryPoint": "wirePS"
             }
           ],
@@ -146,6 +166,10 @@
               "block": "object",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             }
           ]
@@ -165,6 +189,10 @@
         "buffer": 0,
         "size": 128
       },
+      "wgsl": {
+        "binding": [0, 0],
+        "size": 128
+      },
       "fields": [
         {
           "name": "world",
@@ -173,6 +201,10 @@
           "offset": 0,
           "size": 64,
           "metal": {
+            "offset": 0,
+            "size": 64
+          },
+          "wgsl": {
             "offset": 0,
             "size": 64
           }
@@ -184,6 +216,10 @@
           "offset": 64,
           "size": 64,
           "metal": {
+            "offset": 64,
+            "size": 64
+          },
+          "wgsl": {
             "offset": 64,
             "size": 64
           }

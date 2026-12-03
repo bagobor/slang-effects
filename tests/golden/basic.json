@@ -1,10 +1,11 @@
 {
   "format": "sfx-package",
-  "version": 2,
+  "version": 3,
   "source": "basic.slang",
   "targets": [
     "spirv",
-    "metal"
+    "metal",
+    "wgsl"
   ],
   "techniques": [
     {
@@ -24,6 +25,11 @@
               "entryPoint": "litVS"
             },
             {
+              "stage": "vertex",
+              "target": "wgsl",
+              "entryPoint": "litVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
               "entryPoint": "litPS"
@@ -31,6 +37,11 @@
             {
               "stage": "fragment",
               "target": "metal",
+              "entryPoint": "litPS"
+            },
+            {
+              "stage": "fragment",
+              "target": "wgsl",
               "entryPoint": "litPS"
             }
           ],
@@ -96,6 +107,10 @@
               "block": "frame",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             },
             {
@@ -107,6 +122,10 @@
               "block": "material",
               "metal": {
                 "index": 1
+              },
+              "wgsl": {
+                "binding": [1, 0],
+                "type": "uniform"
               }
             },
             {
@@ -118,6 +137,10 @@
               "block": "material",
               "metal": {
                 "offset": 40
+              },
+              "wgsl": {
+                "binding": [1, 1],
+                "type": "texture_2d<f32>"
               }
             },
             {
@@ -129,6 +152,10 @@
               "block": "material",
               "metal": {
                 "offset": 48
+              },
+              "wgsl": {
+                "binding": [1, 2],
+                "type": "sampler"
               }
             }
           ]
@@ -149,6 +176,11 @@
             {
               "stage": "vertex",
               "target": "metal",
+              "entryPoint": "litVS"
+            },
+            {
+              "stage": "vertex",
+              "target": "wgsl",
               "entryPoint": "litVS"
             }
           ],
@@ -204,6 +236,10 @@
               "block": "frame",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             },
             {
@@ -215,6 +251,10 @@
               "block": "material",
               "metal": {
                 "index": 1
+              },
+              "wgsl": {
+                "binding": [1, 0],
+                "type": "uniform"
               }
             },
             {
@@ -226,6 +266,10 @@
               "block": "material",
               "metal": {
                 "offset": 40
+              },
+              "wgsl": {
+                "binding": [1, 1],
+                "type": "texture_2d<f32>"
               }
             },
             {
@@ -237,6 +281,10 @@
               "block": "material",
               "metal": {
                 "offset": 48
+              },
+              "wgsl": {
+                "binding": [1, 2],
+                "type": "sampler"
               }
             }
           ]
@@ -256,6 +304,10 @@
         "buffer": 0,
         "size": 96
       },
+      "wgsl": {
+        "binding": [0, 0],
+        "size": 80
+      },
       "fields": [
         {
           "name": "viewProj",
@@ -264,6 +316,10 @@
           "offset": 0,
           "size": 64,
           "metal": {
+            "offset": 0,
+            "size": 64
+          },
+          "wgsl": {
             "offset": 0,
             "size": 64
           }
@@ -277,6 +333,10 @@
           "metal": {
             "offset": 64,
             "size": 16
+          },
+          "wgsl": {
+            "offset": 64,
+            "size": 12
           }
         },
         {
@@ -286,6 +346,10 @@
           "size": 4,
           "metal": {
             "offset": 80,
+            "size": 4
+          },
+          "wgsl": {
+            "offset": 76,
             "size": 4
           }
         }
@@ -302,6 +366,10 @@
         "buffer": 1,
         "size": 64
       },
+      "wgsl": {
+        "binding": [1, 0],
+        "size": 48
+      },
       "fields": [
         {
           "name": "glow",
@@ -309,6 +377,10 @@
           "offset": 0,
           "size": 4,
           "metal": {
+            "offset": 0,
+            "size": 4
+          },
+          "wgsl": {
             "offset": 0,
             "size": 4
           },
@@ -334,6 +406,10 @@
             "offset": 16,
             "size": 16
           },
+          "wgsl": {
+            "offset": 16,
+            "size": 16
+          },
           "annotations": [
             {
               "kind": "UIColor"
@@ -351,6 +427,10 @@
           "offset": 32,
           "size": 8,
           "metal": {
+            "offset": 32,
+            "size": 8
+          },
+          "wgsl": {
             "offset": 32,
             "size": 8
           },

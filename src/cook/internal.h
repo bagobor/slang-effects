@@ -70,6 +70,19 @@ struct SpirvUsage {
 
 SpirvUsage scanSpirv(std::span<const uint32_t> words);
 
+// ---------------------------------------------------------------- WGSL scan
+
+struct WgslUsage {
+    bool valid = false;
+    std::map<std::pair<uint32_t, uint32_t>, std::string> bindings;  // (group, binding) -> WGSL type
+    size_t pushConstantLine = std::string_view::npos;  // offset of the bare var<uniform>
+};
+
+WgslUsage scanWgsl(std::string_view text);
+// Gives the push constant @group(pushGroup) @binding(0), and turns off the
+// derivative uniformity analysis SPIR-V and MSL do not have.
+std::string patchWgsl(std::string_view text, const WgslUsage& usage, uint32_t pushGroup);
+
 // ---------------------------------------------------------------- reflection
 
 // Turns Slang layouts into package records. Blocks are shared by every pass
@@ -90,9 +103,18 @@ public:
     // layouts) to what globals() found, from the same program's Metal layout.
     bool metal(slang::ProgramLayout* layout, PassLayout& out);
 
+    // Adds the WGSL side (@group/@binding, WGSL field layouts and sizes)
+    // from the same program's WGSL layout. A push-constant block gets its
+    // group later, once the package's highest group is known.
+    bool wgsl(slang::ProgramLayout* layout, PassLayout& out);
+    // False (with errors) for what crashes Slang's WGSL code generation.
+    bool wgslCanGenerate(const PassLayout& in);
+
     // Entry point checks and varyings.
     bool entryPointUniforms(slang::EntryPointReflection* ep, int line);
-    void vertexInputs(slang::EntryPointReflection* ep, std::vector<VertexInputRec>& out);
+    // `matrices` (if given) collects inputs that are matrices.
+    void vertexInputs(slang::EntryPointReflection* ep, std::vector<VertexInputRec>& out,
+                      std::vector<std::string>* matrices = nullptr);
     uint32_t colorTargets(slang::EntryPointReflection* ep);
 
 private:
@@ -111,7 +133,9 @@ private:
     bool resource(slang::TypeLayoutReflection* t, const std::string& name, uint32_t set, uint32_t binding,
                   uint32_t blockIdx, PassLayout& out);
     void varyings(slang::VariableLayoutReflection* v, const std::string& prefix, uint32_t base,
-                  std::vector<VertexInputRec>& out);
+                  std::vector<VertexInputRec>& out, std::vector<std::string>* matrices);
+    bool wgslFields(slang::TypeLayoutReflection* t, const std::string& prefix, uint32_t base, uint32_t bindingBase,
+                    const BlockRec& block, const std::string& blockName, bool pushConstant, PassLayout& out);
 };
 
 ScalarType scalarOf(slang::TypeReflection* t);

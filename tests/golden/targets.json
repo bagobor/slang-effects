@@ -1,10 +1,11 @@
 {
   "format": "sfx-package",
-  "version": 2,
+  "version": 3,
   "source": "targets.slang",
   "targets": [
     "spirv",
-    "metal"
+    "metal",
+    "wgsl"
   ],
   "techniques": [
     {
@@ -24,6 +25,11 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "wgsl",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
               "entryPoint": "accumulatePS"
@@ -31,6 +37,11 @@
             {
               "stage": "fragment",
               "target": "metal",
+              "entryPoint": "accumulatePS"
+            },
+            {
+              "stage": "fragment",
+              "target": "wgsl",
               "entryPoint": "accumulatePS"
             }
           ],
@@ -52,8 +63,8 @@
                 "srcColor": "Zero",
                 "dstColor": "SrcColor",
                 "colorOp": "Add",
-                "srcAlpha": "Zero",
-                "dstAlpha": "SrcAlpha",
+                "srcAlpha": "One",
+                "dstAlpha": "One",
                 "alphaOp": "Max",
                 "writeMask": 7
               }
@@ -80,6 +91,10 @@
               "block": "passData",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             }
           ]
@@ -103,6 +118,11 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "wgsl",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
               "entryPoint": "opaquePS"
@@ -110,6 +130,11 @@
             {
               "stage": "fragment",
               "target": "metal",
+              "entryPoint": "opaquePS"
+            },
+            {
+              "stage": "fragment",
+              "target": "wgsl",
               "entryPoint": "opaquePS"
             }
           ],
@@ -141,6 +166,10 @@
               "block": "passData",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             }
           ]
@@ -159,6 +188,11 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "wgsl",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
               "entryPoint": "alphaPS"
@@ -166,6 +200,11 @@
             {
               "stage": "fragment",
               "target": "metal",
+              "entryPoint": "alphaPS"
+            },
+            {
+              "stage": "fragment",
+              "target": "wgsl",
               "entryPoint": "alphaPS"
             }
           ],
@@ -203,6 +242,10 @@
               "block": "passData",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             }
           ]
@@ -221,6 +264,11 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "wgsl",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
               "entryPoint": "premultipliedPS"
@@ -228,6 +276,11 @@
             {
               "stage": "fragment",
               "target": "metal",
+              "entryPoint": "premultipliedPS"
+            },
+            {
+              "stage": "fragment",
+              "target": "wgsl",
               "entryPoint": "premultipliedPS"
             }
           ],
@@ -265,6 +318,10 @@
               "block": "passData",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             }
           ]
@@ -283,6 +340,11 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "wgsl",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
               "entryPoint": "additivePS"
@@ -290,6 +352,11 @@
             {
               "stage": "fragment",
               "target": "metal",
+              "entryPoint": "additivePS"
+            },
+            {
+              "stage": "fragment",
+              "target": "wgsl",
               "entryPoint": "additivePS"
             }
           ],
@@ -327,6 +394,10 @@
               "block": "passData",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             }
           ]
@@ -345,6 +416,11 @@
               "entryPoint": "fullscreenVS"
             },
             {
+              "stage": "vertex",
+              "target": "wgsl",
+              "entryPoint": "fullscreenVS"
+            },
+            {
               "stage": "fragment",
               "target": "spirv",
               "entryPoint": "multiplyPS"
@@ -352,6 +428,11 @@
             {
               "stage": "fragment",
               "target": "metal",
+              "entryPoint": "multiplyPS"
+            },
+            {
+              "stage": "fragment",
+              "target": "wgsl",
               "entryPoint": "multiplyPS"
             }
           ],
@@ -389,6 +470,10 @@
               "block": "passData",
               "metal": {
                 "index": 0
+              },
+              "wgsl": {
+                "binding": [0, 0],
+                "type": "uniform"
               }
             }
           ]
@@ -408,6 +493,10 @@
         "buffer": 0,
         "size": 16
       },
+      "wgsl": {
+        "binding": [0, 0],
+        "size": 16
+      },
       "fields": [
         {
           "name": "color",
@@ -416,6 +505,10 @@
           "offset": 0,
           "size": 16,
           "metal": {
+            "offset": 0,
+            "size": 16
+          },
+          "wgsl": {
             "offset": 0,
             "size": 16
           }

@@ -250,6 +250,7 @@ TEST_CASE("Metal: every fixture's MSL compiles") {
         if (entry.path().extension() != ".slang") continue;
         sfx::CookOptions o;
         o.path = entry.path().string();
+        o.targets = sfx::targetBit(sfx::Target::SpirV) | sfx::targetBit(sfx::Target::Metal);  // MSL is checked here
         sfx::CookResult r = sfx::cook(o);
         INFO(entry.path().filename().string());
         std::string errors;
