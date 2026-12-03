@@ -485,7 +485,7 @@ M4 is three steps, each one landing on its own:
    material `ParameterBlock`s with separate textures and samplers (the
    multiview and no-multiview variants become two cooks of one file with a
    define). `ShaderCatalog`, `ExtractTechniques.cmake` and the state code in
-   `createPipelines` give way to `sfx::vk::Effect`. Stacked on vsd-render's
+   `createPipelines` give way to `sfx::vk::Effect`. Built after vsd-render's
    PR 1 (scene draw hook), since both touch the renderer.
 3. **The demo's web build** reads the same `.sfxpkg`: its regexes and its
    `PipelineDesc` go; bind group layouts and pipelines come from the
@@ -537,7 +537,7 @@ by hand; a headless browser in CI is for M6.
 
 ### 10.6 M4 step 2 as built
 
-vsd-render (branch `sfx-effects`, stacked on its PR 1) cooks `vsd.slang` with
+vsd-render (branch `sfx-effects`, on its main after PR 1) cooks `vsd.slang` with
 sfxc and builds every pipeline through `sfx::vk::Effect`. `ShaderCatalog`,
 `ExtractTechniques.cmake`, the `[[vk::binding]]` numbers and the blend, depth,
 cull and write-mask code in `createPipelines` are gone; descriptor writes name
