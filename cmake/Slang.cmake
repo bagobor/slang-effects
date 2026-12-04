@@ -64,3 +64,33 @@ if(WIN32)
 endif()
 
 message(STATUS "Using Slang SDK: ${SLANG_ROOT}")
+
+# sfx_copy_slang_runtime(<target>): on Windows, copies the Slang SDK's DLLs
+# and its standard module next to <target> after each build. Windows looks
+# next to the executable before PATH, so it loads this Slang and not another
+# one found first (a Vulkan SDK on PATH has its own). Elsewhere the rpath
+# does the same, and this does nothing. Projects that link sfx::cook or
+# sfx::reload into an executable call it for that executable too.
+function(sfx_copy_slang_runtime target)
+    if(NOT WIN32)
+        return()
+    endif()
+    file(GLOB dlls "${SLANG_ROOT}/bin/*.dll")
+    file(GLOB modules LIST_DIRECTORIES true
+        "${SLANG_ROOT}/bin/slang-standard-module-*" "${SLANG_ROOT}/lib/slang-standard-module-*")
+    if(NOT dlls)
+        message(WARNING "No DLLs in ${SLANG_ROOT}/bin: ${target} will load whichever Slang Windows finds")
+        return()
+    endif()
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${dlls} "$<TARGET_FILE_DIR:${target}>"
+        VERBATIM)
+    foreach(module IN LISTS modules)
+        if(IS_DIRECTORY "${module}")
+            get_filename_component(name "${module}" NAME)
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_directory "${module}" "$<TARGET_FILE_DIR:${target}>/${name}"
+                VERBATIM)
+        endif()
+    endforeach()
+endfunction()

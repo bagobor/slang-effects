@@ -115,6 +115,7 @@ if(SFX_BUILD_COOKER)
     target_link_libraries(sfxc PRIVATE sfx_cook)
     target_compile_options(sfxc PRIVATE ${SFX_WARNINGS})
     set_target_properties(sfxc PROPERTIES BUILD_RPATH "${SFX_SLANG_LIB_DIR}")
+    sfx_copy_slang_runtime(sfxc)
 endif()
 
 # ---------------------------------------------------------------- tests
@@ -143,6 +144,7 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
     target_compile_definitions(sfx_tests PRIVATE
         SFX_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
     set_target_properties(sfx_tests PROPERTIES BUILD_RPATH "${SFX_SLANG_LIB_DIR}")
+    sfx_copy_slang_runtime(sfx_tests)
     add_test(NAME sfx_tests COMMAND sfx_tests)
 
     if(SFX_BUILD_VK OR SFX_BUILD_MTL)
