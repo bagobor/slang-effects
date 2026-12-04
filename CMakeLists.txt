@@ -133,10 +133,11 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
         tests/test_package.cpp
         tests/test_cook.cpp)
     target_include_directories(sfx_tests PRIVATE "${doctest_SOURCE_DIR}" src)
-    target_link_libraries(sfx_tests PRIVATE sfx_cook)
     if(SFX_BUILD_RELOAD)
         target_sources(sfx_tests PRIVATE tests/test_reload.cpp)
-        target_link_libraries(sfx_tests PRIVATE sfx_reload)
+        target_link_libraries(sfx_tests PRIVATE sfx_reload)  # brings sfx_cook
+    else()
+        target_link_libraries(sfx_tests PRIVATE sfx_cook)
     endif()
     target_compile_options(sfx_tests PRIVATE ${SFX_WARNINGS})
     target_compile_definitions(sfx_tests PRIVATE

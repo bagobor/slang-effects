@@ -709,11 +709,18 @@ if (auto change = r.poll()) {             // caller's thread, once a frame
 - Files are compared by modification time and size, polled every `interval`
   (100 ms by default) on a worker thread with `std::filesystem` only. A change
   is cooked once the files have stayed the same for one interval, so an
-  editor saving in several writes is cooked once; a missing file (an editor
-  replacing it) is waited for, not reported.
-- The watch list is the source plus `CookResult::dependencies` of the last
-  good cook, canonicalized. A failed cook lists no dependencies, so it keeps
-  the old list: fixing an imported module after a broken edit is still seen.
+  editor saving in several writes is cooked once. A missing source (an editor
+  replacing it) is waited for; a missing import is a change, so deleting a
+  module and its import still cooks. Coarse file times (HFS+, FAT, network
+  shares) can hide a same-size edit within one tick.
+- The watch list is the source plus `CookResult::dependencies`, canonicalized.
+  A cook that fails in an import lists nothing, so after a failure the old
+  list stays and every `.slang` file next to the source and in `includeDirs`
+  is watched too: fixing a broken import is seen, even one that was broken
+  at startup.
+- A file that joins the list is stamped after the cook; if it was modified
+  after the cook began it is left unstamped, so a save during the cook is not
+  lost.
 - If cooks finish faster than `poll()` is called, only the latest is handed
   over.
 - `sfx::cook()` now takes a process-wide mutex: Slang's global session is
@@ -724,8 +731,9 @@ Proof: `tests/test_reload.cpp` (in `sfx_tests`, no GPU) cooks a temporary
 `Alpha` (new package, blending on), grows the imported struct (the block goes
 from 16 to 32 bytes), writes a syntax error (errors, generation unchanged,
 the old package still there, reported once), and restores both files (a good
-package again). A second case starts from a broken source and recovers. It
-passed 8 runs in a row on macOS.
+package again). A second case starts from a broken source and recovers; a
+third starts with a broken import and recovers when only the module is fixed,
+then deletes the module and its import. They passed 8 runs in a row on macOS.
 
 ## 11. Testing
 

@@ -34,8 +34,12 @@ namespace sfx {
 //
 // Files are compared by modification time and size, polled every `interval`;
 // a change is cooked once the files have stayed the same for one interval, so
-// an editor's save in several writes is cooked once. A file that is missing
-// (an editor replacing it) is waited for, not reported.
+// an editor's save in several writes is cooked once. A missing source (an
+// editor replacing it) is waited for, not reported; a missing import is a
+// change. On file systems with coarse times (HFS+, FAT, some network shares)
+// an edit that keeps the size within the same tick is not seen. After a failed
+// cook the .slang files next to the source and in `includeDirs` are watched
+// too, since Slang does not say which import broke.
 class Reloader {
 public:
     struct Change {
@@ -57,7 +61,7 @@ public:
     const std::vector<Diagnostic>& errors() const { return initialErrors_; }
     // Good packages so far, the constructor's included.
     uint64_t generation() const { return generation_; }
-    // The files watched: the source and what the last good cook read.
+    // The files watched: the source and what the cooks read.
     std::vector<std::string> watched() const;
 
     // A finished cook since the last call, or nullopt. Does not block.
@@ -75,7 +79,8 @@ private:
     using Stamps = std::map<std::string, Stamp>;
 
     static Stamps stampFiles(const std::vector<std::string>& files);
-    static std::vector<std::string> watchList(const std::string& source, const CookResult& r);
+    std::vector<std::string> watchList(const CookResult& r, const std::vector<std::string>& previous) const;
+    void stampNew(const std::vector<std::string>& files, std::filesystem::file_time_type cookStart);
     void run();
     std::optional<Change> take(std::unique_lock<std::mutex>& lock);
 

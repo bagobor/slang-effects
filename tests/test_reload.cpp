@@ -159,3 +159,42 @@ TEST_CASE("reloader starts from a broken source") {
     REQUIRE(r.package());
     CHECK(r.generation() == 1);
 }
+
+TEST_CASE("reloader sees a broken import fixed and a deleted import dropped") {
+    TempDir dir;
+    const fs::path main = dir.path / "main.slang";
+    const fs::path module = dir.path / "tint.slang";
+    writeFile(module, "module tint;\npublic struct Tint { public float4 color }\n");  // no ';'
+    writeFile(main, mainSource("Opaque"));
+
+    sfx::CookOptions o;
+    o.path = main.string();
+    o.includeDirs.push_back(dir.path.string());
+    o.targets = 1;
+    sfx::Reloader r(o, 20ms);
+    CHECK_FALSE(r.package());
+    CHECK_FALSE(r.errors().empty());
+
+    // Only the module is fixed: the cook that failed in it never listed it.
+    writeFile(module, kModule);
+    auto c = r.wait(10s);
+    REQUIRE(c);
+    CHECK(c->ok);
+    CHECK(r.generation() == 1);
+
+    // The module goes, and the source stops importing it.
+    fs::remove(module);
+    writeFile(main, R"(
+import sfx;
+struct VOut { float4 pos : SV_Position; };
+[shader("vertex")] [Pass("t")]
+VOut vs(float3 p : POSITION) { VOut o; o.pos = float4(p, 1); return o; }
+[shader("fragment")] [Pass("t")] [Blend(BlendPreset.Alpha)]
+float4 fs(VOut i) : SV_Target { return float4(1, 0, 0, 1); }
+)");
+    c = r.wait(10s);
+    REQUIRE(c);
+    CHECK(c->ok);
+    CHECK(r.generation() == 2);
+    CHECK(r.package()->findPass("t")->state.targets[0].enable == 1);
+}
