@@ -115,6 +115,7 @@ if(SFX_BUILD_COOKER)
     target_link_libraries(sfxc PRIVATE sfx_cook)
     target_compile_options(sfxc PRIVATE ${SFX_WARNINGS})
     set_target_properties(sfxc PROPERTIES BUILD_RPATH "${SFX_SLANG_LIB_DIR}")
+    sfx_copy_slang_runtime(sfxc)
 endif()
 
 # ---------------------------------------------------------------- tests
@@ -133,6 +134,8 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
         tests/test_package.cpp
         tests/test_cook.cpp)
     target_include_directories(sfx_tests PRIVATE "${doctest_SOURCE_DIR}" src)
+    # MSVC 14.5x no longer accepts doctest's forward declaration of std::ostream.
+    target_compile_definitions(sfx_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
     if(SFX_BUILD_RELOAD)
         target_sources(sfx_tests PRIVATE tests/test_reload.cpp)
         target_link_libraries(sfx_tests PRIVATE sfx_reload)  # brings sfx_cook
@@ -143,6 +146,7 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
     target_compile_definitions(sfx_tests PRIVATE
         SFX_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
     set_target_properties(sfx_tests PROPERTIES BUILD_RPATH "${SFX_SLANG_LIB_DIR}")
+    sfx_copy_slang_runtime(sfx_tests)
     add_test(NAME sfx_tests COMMAND sfx_tests)
 
     if(SFX_BUILD_VK OR SFX_BUILD_MTL)
@@ -169,6 +173,7 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
         add_executable(sfx_render_tests tests/main.cpp tests/test_render.cpp)
         add_dependencies(sfx_render_tests sfx_render_pkgs)
         target_include_directories(sfx_render_tests PRIVATE "${doctest_SOURCE_DIR}")
+        target_compile_definitions(sfx_render_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
         target_link_libraries(sfx_render_tests PRIVATE sfx_vk)
         target_compile_options(sfx_render_tests PRIVATE ${SFX_VK_WARNINGS})
         target_compile_definitions(sfx_render_tests PRIVATE
@@ -188,6 +193,7 @@ if(SFX_BUILD_TESTS AND SFX_BUILD_COOKER)
         add_executable(sfx_mtl_tests tests/main.cpp tests/test_render_mtl.mm)
         add_dependencies(sfx_mtl_tests sfx_render_pkgs)
         target_include_directories(sfx_mtl_tests PRIVATE "${doctest_SOURCE_DIR}" tests)
+        target_compile_definitions(sfx_mtl_tests PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
         target_link_libraries(sfx_mtl_tests PRIVATE sfx_mtl sfx_cook)
         target_compile_options(sfx_mtl_tests PRIVATE ${SFX_WARNINGS} -fobjc-arc)
         target_compile_definitions(sfx_mtl_tests PRIVATE

@@ -43,6 +43,14 @@ instead of skipping when there is no GPU or validation layer.
 `sfxc --extract <dir> <pkg>` writes each stage's code to a file. `-O<n>` and
 `-matrix-layout-column-major` mean what they mean to slangc.
 
+On Windows an executable loads whichever `slang-compiler.dll` it finds first,
+and a Vulkan SDK on PATH brings its own. The build copies the SDK's DLLs and
+standard module next to `sfxc` and `sfx_tests`; a project that links
+`sfx::cook` or `sfx::reload` into its own executable calls
+`sfx_copy_slang_runtime(<target>)` for it. `sfxc --version` prints the Slang
+it was built against and the one it loaded, and exits 1 when they differ; a
+cook with a different Slang warns.
+
 The WGSL is checked in a browser, by hand:
 
 ```sh

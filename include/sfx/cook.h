@@ -51,4 +51,15 @@ struct CookResult {
 // Thread-safe: concurrent calls run one after another.
 CookResult cook(const CookOptions& options);
 
+// The Slang release the cooker was compiled against (its headers' tag, empty
+// if they have none) and the build tag of the library loaded at run time.
+// They differ when the loader finds another Slang first, as on Windows when
+// slang-compiler.dll is not next to the executable and a Vulkan SDK on PATH
+// has its own.
+std::string slangHeaderVersion();
+std::string slangLoadedVersion();
+// False, with both versions in *detail, when the loaded Slang is not the
+// one the headers name. True when the headers name none.
+bool slangVersionsMatch(std::string* detail = nullptr);
+
 }  // namespace sfx
