@@ -21,7 +21,7 @@ compiler. Status: early. The design and milestones are in [docs/DESIGN.md](docs/
 | M2 | `sfx` runtime (`ParamWriter`, `StateOverride`) + `sfx_vk`; headless Vulkan render test under validation — done |
 | M3 | MSL + `sfx_mtl` (argument buffers); headless Metal render test under API validation — done (§10.3) |
 | M4 | WGSL with WebGPU bind group layouts in the package — done (§10.5); vsd-render's Vulkan renderer on `sfx::vk`, captures byte-identical — done (§10.6); the demo's web build on `sfx_wgpu`, captures byte-identical — done (§10.7) |
-| M5 | Hot reload (`sfx_reload`: `sfx::Reloader` recooks on save, keeps the last good package) — done (§10.9); fxforge on a package — next |
+| M5 | Hot reload (`sfx_reload`: `sfx::Reloader` recooks on save, keeps the last good package) — done (§10.9); fxforge's shaders on a package, reloaded in its editor — done (§10.10) |
 
 ## Build
 

@@ -319,7 +319,7 @@ each deleted more code than it gained.
 | M2 | `sfx` runtime + `sfx_vk`; headless render test | done: `tests/test_render.cpp` (see §10.2) |
 | M3 | MSL + `sfx_mtl` | headless Metal render matches the Vulkan test's reference; layouts agree across targets |
 | M4 | vulkan-shadow-demo migration incl. WGSL | native and web captures unchanged; regexes deleted (step 1, WGSL, done: §10.5; step 2, vsd-render, done: §10.6; step 3, web build on `sfx_wgpu`, done: §10.7) |
-| M5 | Hot reload; fxforge migration (plan: §10.8); step 1 `sfx_reload` done (§10.9) | edit-reload test in the editor's `--input` harness |
+| M5 | Hot reload; fxforge migration (plan: §10.8) | done: step 1 `sfx_reload` (§10.9); steps 2–3, fxforge on a package with hot reload in its editor (§10.10) |
 | M6 | Public release | CI on macOS, Linux (lavapipe), Windows; docs; examples |
 
 ### 10.1 M1 as built
@@ -734,6 +734,57 @@ the old package still there, reported once), and restores both files (a good
 package again). A second case starts from a broken source and recovers; a
 third starts with a broken import and recovers when only the module is fixed,
 then deletes the module and its import. They passed 8 runs in a row on macOS.
+
+### 10.10 M5 steps 2–3 as built
+
+Step 2 is fxforge PR 13 (merged as fc1923a), step 3 is fxforge PR 16 (merged
+as ad48134). Where they differ from the plan:
+
+- **Two packages, not one.** The vsd backend's blit is `blit.slang`, cooked
+  on its own, because its set 0 differs from the rest. Everything else is
+  `fx.slang`.
+- **Multiview casters are techniques.** `meshShadowMV` and
+  `particleMeshShadowMV` sit next to `meshShadow` and `particleMeshShadow`.
+  The second cook, `fx_single` (`-DFX_NO_MULTIVIEW`), leaves the multiview
+  techniques out, for devices without multiview. `FXFORGE_NO_MULTIVIEW=1`
+  forces that path on any machine.
+- **One push block for two structs.** A package has one push block, so
+  `MeshPush` and `ParticlePush` share its 128 bytes, and the shaders read
+  either layout from it. The renderer checks at load that both fit.
+- **Packages are embedded.** CMake runs sfxc at build time and turns each
+  package into a C header (`cmake/EmbedFile.cmake`). fxforge declares
+  slang-effects before vsd-render, so both use fxforge's pin.
+- **Reload keeps the start-up layouts.** Descriptor sets were allocated with
+  the first package's set layouts, so a reload only remakes pipelines. A new
+  package whose merged bindings or push range differ is refused with a
+  message telling the user to restart. So is one that cannot make a pipeline.
+  The old pipelines draw on in both cases.
+- **When the editor cooks.** Interactive runs cook the first time on a worker
+  thread, so start-up doesn't wait. Timed runs (`--frames`, `--screenshot`,
+  `--headless`) use the embedded packages unless `--shader-dir` is given, and
+  scripted runs take a change only at a `reload` step. The editor polls
+  `sfx::Reloader` once a frame, before recording anything.
+- **Windows.** fxforge's Windows CI cooked with whichever `slang-compiler.dll`
+  Windows found first, most likely the Vulkan SDK's. slang-effects PR 1
+  (7824fc2) added `sfx_copy_slang_runtime(<target>)`, which copies the pinned
+  SDK's DLLs and standard module next to an executable, plus `sfxc --version`
+  and a test that the loaded Slang is the one the cooker was built against.
+  fxforge PR 18 pins 7824fc2 and calls the helper for its editor.
+
+Proof, step 2: the five samples, each also forced into all seven blend modes,
+on both backends, with multiview on and off: 100 captures compared with the
+GLSL build. 87 are byte-identical and 13 differ in one or two pixels by 1/255
+(both builds are deterministic, so this is Slang and glslang rounding
+differently). No validation messages in 20 runs. The port deleted more lines
+than it added (+983 / −1,024).
+
+Proof, step 3: the `shader_reload` ctest (with `-DFXFORGE_RENDER_TESTS=ON`)
+starts the editor headless on a copy of `fx.slang`, turns the sprite colour
+red and reloads (about 2,650 pixels in the middle of the viewport change),
+then writes a syntax error (the middle is unchanged and the error is listed
+in the viewport). Checked by hand on macOS with validation on, both backends,
+multiview on and off. CI doesn't run the render tests, so `shader_reload`
+runs only locally.
 
 ## 11. Testing
 
