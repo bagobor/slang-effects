@@ -361,3 +361,12 @@ float4 fs(VOut i) : SV_Target { return i.tint; }
     }
     CHECK(seen == std::set<uint32_t>{0, 2, 3, 4, 6});
 }
+
+TEST_CASE("the Slang loaded at run time is the one the cooker was built against") {
+    // On Windows a slang-compiler.dll on PATH (a Vulkan SDK has one) wins
+    // unless sfx_copy_slang_runtime() put the SDK's next to the executable.
+    std::string detail;
+    INFO(detail);
+    CHECK(sfx::slangVersionsMatch(&detail));
+    MESSAGE(detail);
+}

@@ -3,6 +3,9 @@
 #include "internal.h"
 
 #include <slang-com-ptr.h>
+#if __has_include(<slang-tag-version.h>)
+#include <slang-tag-version.h>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -737,6 +740,29 @@ struct Cooker {
 
 }  // namespace
 }  // namespace detail
+
+std::string slangHeaderVersion() {
+#ifdef SLANG_TAG_VERSION
+    return SLANG_TAG_VERSION;
+#else
+    return {};
+#endif
+}
+
+std::string slangLoadedVersion() {
+    const char* tag = spGetBuildTagString();
+    return tag ? tag : "";
+}
+
+bool slangVersionsMatch(std::string* detail) {
+    const std::string built = slangHeaderVersion(), loaded = slangLoadedVersion();
+    // The build tag can carry a prefix or suffix ("v2026.17", "2026.17-dirty").
+    const bool ok = built.empty() || loaded.find(built) != std::string::npos;
+    if (detail)
+        *detail = "built against Slang " + (built.empty() ? std::string("(unknown)") : built) +
+                  ", loaded " + (loaded.empty() ? std::string("(no build tag)") : loaded);
+    return ok;
+}
 
 CookResult cook(const CookOptions& options) {
     using namespace detail;

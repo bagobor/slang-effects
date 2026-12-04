@@ -33,6 +33,7 @@ options:
                         default layout of matrices in buffers (default row-major)
   --target <list>       code targets, comma-separated: spirv, metal, wgsl
                         (default: all three; spirv is always cooked)
+  --version             the Slang sfxc was built against and the one it loaded
   -h, --help
 )";
 
@@ -77,6 +78,11 @@ int main(int argc, char** argv) {
         if (a == "-h" || a == "--help") {
             std::fputs(kUsage, stdout);
             return 0;
+        } else if (a == "--version") {
+            std::string detail;
+            const bool match = sfx::slangVersionsMatch(&detail);
+            std::printf("sfxc: %s%s\n", detail.c_str(), match ? "" : " (MISMATCH)");
+            return match ? 0 : 1;
         } else if (a == "-o" || a == "--out") {
             out = next();
         } else if (a == "--json") {
@@ -164,6 +170,9 @@ int main(int argc, char** argv) {
     }
     if (out.empty()) out = std::filesystem::path(opts.path).replace_extension(".sfxpkg").string();
 
+    // Another Slang cooks differently, or not at all: say so, but cook.
+    if (std::string detail; !sfx::slangVersionsMatch(&detail))
+        std::fprintf(stderr, "sfxc: warning: %s\n", detail.c_str());
     sfx::CookResult r = sfx::cook(opts);
     for (const auto& w : r.warnings) std::fprintf(stderr, "%s\n", w.c_str());
     for (const auto& e : r.errors) std::fprintf(stderr, "%s\n", sfx::format(e).c_str());

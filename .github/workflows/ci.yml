@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (GCC)
+            os: ubuntu-latest
+          - name: macOS (Clang)
+            os: macos-latest
+          - name: Windows (MSVC)
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The cooker, the package reader and the reloader: no GPU. The Vulkan
+      # SDK is installed on Windows anyway, because it puts a Slang of its
+      # own on PATH, the one sfxc must not load.
+      - name: Install the Vulkan SDK (Windows)
+        if: runner.os == 'Windows'
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          install_runtime: true
+          cache: true
+          stripdown: true
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSFX_BUILD_VK=OFF -DSFX_BUILD_MTL=OFF
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Which Slang sfxc loads
+        shell: bash
+        run: |
+          sfxc=build/sfxc
+          [ -x build/Release/sfxc.exe ] && sfxc=build/Release/sfxc.exe
+          "$sfxc" --version
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
