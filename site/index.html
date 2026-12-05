@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>slang-effects</title>
+<meta name="description" content="Declare passes and render state for Slang shaders as attributes in the shader source, cook them into one package for Vulkan, Metal and WebGPU, and build pipelines from it at run time.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #e9ecef;
+  --sheet: #f7f8f9;
+  --ink: #14161f;
+  --graphite: #4b5263;
+  --rule: #c9ced6;
+  --violet: #5a3e8e;
+  --violet-soft: #e6dff2;
+  --amber: #e8a317;
+  --amber-soft: #fbefcf;
+  --sans: "Schibsted Grotesk", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); }
+body { margin: 0; font: 17px/1.55 var(--sans); }
+a { color: var(--violet); text-underline-offset: 3px; }
+a:hover { color: var(--ink); }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+code, pre { font-family: var(--mono); font-size: 0.86em; }
+p code, li code, td code, dd code { background: var(--sheet); padding: 0.1em 0.3em; border-radius: 3px; }
+
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+
+/* Header */
+header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; padding: 22px 0; flex-wrap: wrap; }
+.name { font-weight: 800; font-size: 20px; letter-spacing: -0.01em; }
+.name span { color: var(--violet); }
+nav.links { display: flex; gap: 22px; flex-wrap: wrap; font-size: 15px; }
+nav.links a { color: var(--ink); text-decoration: none; border-bottom: 2px solid transparent; }
+nav.links a:hover { border-bottom-color: var(--violet); }
+
+/* Hero */
+.hero h1 {
+  font-weight: 800; font-size: clamp(40px, 6.4vw, 84px); line-height: 0.98; letter-spacing: -0.035em;
+  margin: 28px 0 20px; max-width: 17ch;
+}
+.hero h1 .attr { font-family: var(--mono); font-weight: 600; font-size: 0.62em; letter-spacing: -0.04em; color: var(--violet); display: block; margin-bottom: 0.18em; }
+.lede { font-size: 20px; max-width: 60ch; color: var(--graphite); margin: 0 0 12px; }
+.lede strong { color: var(--ink); font-weight: 500; }
+.cta { display: flex; gap: 14px; flex-wrap: wrap; margin: 26px 0 0; }
+.btn { font: 500 16px var(--sans); padding: 11px 18px; border-radius: 6px; text-decoration: none; border: 2px solid var(--ink); color: var(--ink); }
+.btn.primary { background: var(--ink); color: var(--paper); }
+.btn:hover { background: var(--violet); border-color: var(--violet); color: #fff; }
+
+/* Cook diagram */
+.cook { margin: 44px 0 20px; display: grid; grid-template-columns: minmax(0, 1.1fr) 92px minmax(0, 1fr); align-items: stretch; }
+.pane { background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; }
+.pane-head { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--rule); font-size: 14px; color: var(--graphite); }
+.pane-head b { color: var(--ink); font-weight: 500; font-family: var(--mono); font-size: 13px; }
+.src { margin: 0; padding: 14px 0; font: 13.5px/1.62 var(--mono); overflow-x: auto; white-space: pre; }
+.src .ln { display: block; padding: 0 16px; }
+.src .c { color: #7b8292; }
+.src .k { color: var(--violet); }
+.src button.ln {
+  all: unset; display: block; box-sizing: border-box; min-width: 100%; padding: 0 16px 0 13px; border-left: 3px solid var(--amber); cursor: pointer;
+  background: linear-gradient(90deg, var(--amber-soft), transparent 70%); white-space: pre;
+}
+.src button.ln:hover { background: var(--amber-soft); }
+.src button.ln[aria-pressed="true"] { background: var(--amber); color: var(--ink); }
+.src button.ln[aria-pressed="true"] .k, .src button.ln[aria-pressed="true"] .c { color: var(--ink); }
+.src button.ln:focus-visible { outline: 2px solid var(--violet); outline-offset: -2px; }
+
+.arrow { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--graphite); }
+.arrow svg { width: 70px; height: 24px; }
+.arrow code { font-size: 13px; color: var(--ink); }
+
+.out { display: flex; flex-direction: column; }
+.out .note { padding: 14px 16px 0; margin: 0; font-size: 15px; line-height: 1.5; min-height: 4.6em; }
+.out pre { margin: 0; padding: 12px 16px 16px; font: 12.5px/1.58 var(--mono); overflow-x: auto; flex: 1; }
+.out pre .key { color: var(--violet); }
+.out pre .hl { background: var(--amber-soft); box-shadow: 0 0 0 2px var(--amber-soft); border-radius: 2px; }
+.hint { font-size: 14px; color: var(--graphite); margin: 0 0 72px; }
+
+@media (max-width: 860px) {
+  .cook { grid-template-columns: 1fr; }
+  .arrow { flex-direction: row; padding: 14px 0; }
+  .arrow svg { transform: rotate(90deg); width: 40px; }
+}
+
+/* Sections */
+section { padding: 60px 0; border-top: 1px solid var(--rule); }
+h2 { font-weight: 800; font-size: 34px; letter-spacing: -0.02em; line-height: 1.1; margin: 0 0 28px; }
+h3 { font-size: 18px; font-weight: 700; margin: 0 0 6px; }
+.split { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 40px; }
+.split > h2 { margin: 0; }
+@media (max-width: 860px) { .split { grid-template-columns: 1fr; gap: 0; } .split > h2 { margin-bottom: 24px; } }
+
+dl.features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px 44px; margin: 0; }
+dl.features div { max-width: 46ch; }
+dl.features dt { font-weight: 700; margin-bottom: 4px; }
+dl.features dd { margin: 0; color: var(--graphite); }
+@media (max-width: 640px) { dl.features { grid-template-columns: 1fr; } }
+
+.steps { display: grid; gap: 34px; }
+.step p { margin: 0 0 12px; max-width: 70ch; color: var(--graphite); }
+pre.block { background: var(--ink); color: #e4e6ec; padding: 16px 18px; border-radius: 8px; overflow-x: auto; font-size: 13.5px; line-height: 1.6; margin: 0; }
+pre.block .c { color: #8a91a3; }
+pre.block .k { color: #c7b2f0; }
+pre.block .s { color: #f2c66b; }
+
+table { border-collapse: collapse; width: 100%; font-size: 15.5px; }
+th, td { text-align: left; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-weight: 700; }
+td:first-child { font-weight: 500; white-space: nowrap; }
+.table-scroll { overflow-x: auto; }
+
+ul.users { list-style: none; padding: 0; margin: 0; display: grid; gap: 18px; }
+ul.users li { max-width: 72ch; color: var(--graphite); }
+ul.users a { font-weight: 700; }
+
+.check { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; background: var(--violet); color: #fff; border-radius: 10px; padding: 30px 32px; }
+.check h2 { margin: 0 0 8px; font-size: 28px; }
+.check p { margin: 0; max-width: 62ch; color: var(--violet-soft); }
+.check .btn { border-color: #fff; color: #fff; }
+.check .btn:hover { background: #fff; color: var(--violet); }
+@media (max-width: 700px) { .check { grid-template-columns: 1fr; } }
+
+footer { padding: 40px 0 60px; font-size: 14.5px; color: var(--graphite); border-top: 1px solid var(--rule); }
+footer p { margin: 0 0 8px; max-width: 80ch; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .out pre .hl { transition: background-color 0.2s; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div class="name">slang<span>-</span>effects</div>
+  <nav class="links" aria-label="Project">
+    <a href="https://github.com/bagobor/slang-effects">GitHub</a>
+    <a href="https://github.com/bagobor/slang-effects/blob/main/docs/DESIGN.md">Design doc</a>
+    <a href="https://github.com/bagobor/slang-effects/releases/latest">Releases</a>
+    <a href="check/">WebGPU check</a>
+  </nav>
+</header>
+
+<main>
+<div class="hero">
+  <h1><span class="attr">[Blend] [Depth] [Pass]</span>Render state lives in the shader.</h1>
+  <p class="lede">Mark <a href="https://github.com/shader-slang/slang">Slang</a> entry points with attributes such as <code>[Pass]</code>, <code>[Blend]</code> and <code>[Depth]</code>. The <code>sfxc</code> cooker writes <strong>one package with SPIR-V, MSL and WGSL</strong>, plus the bindings, vertex inputs, parameter layouts and render state of each pass. A small C++ library builds Vulkan, Metal or WebGPU pipelines from it.</p>
+  <p class="lede">The Direct3D 9 effect framework did this job for HLSL. slang-effects keeps the idea and drops that API.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/bagobor/slang-effects#getting-started">Get started</a>
+    <a class="btn" href="https://github.com/bagobor/slang-effects">Source on GitHub</a>
+  </div>
+</div>
+
+<div class="cook" role="group" aria-label="What sfxc writes for each line of an effect">
+  <div class="pane">
+    <div class="pane-head"><span>You write</span><b>basic.slang</b></div>
+    <pre class="src" id="src"></pre>
+  </div>
+  <div class="arrow" aria-hidden="true">
+    <code>sfxc</code>
+    <svg viewBox="0 0 70 24"><path d="M2 12h62M54 3l10 9-10 9" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+  </div>
+  <div class="pane out">
+    <div class="pane-head"><span>The package holds</span><b>basic.sfxpkg</b></div>
+    <p class="note" id="note" aria-live="polite"></p>
+    <pre id="json"></pre>
+  </div>
+</div>
+<p class="hint">Pick a highlighted line to see what the cooker wrote for it. The output on the right is <code>sfxc basic.slang --json -</code>, cut to the part that line produced. The effect is <a href="https://github.com/bagobor/slang-effects/blob/main/tests/fixtures/basic.slang">tests/fixtures/basic.slang</a>.</p>
+
+<section class="split">
+  <h2>What you get</h2>
+  <dl class="features">
+    <div><dt>State next to the code</dt><dd>Passes, techniques, blending, color write masks, depth test and bias, culling, winding and topology sit on the entry points they apply to. Slang emits the generated code as it would without them.</dd></div>
+    <div><dt>One package, three APIs</dt><dd>SPIR-V, MSL and WGSL with bindings matched across targets, plus WebGPU bind group layouts and Metal argument buffer layouts. Your application rewrites no generated code.</dd></div>
+    <div><dt>Thin backends</dt><dd><code>sfx_vk</code>, <code>sfx_mtl</code> and <code>sfx_wgpu</code> make binding layouts, shader modules and pipelines. You keep your buffers, textures and command recording.</dd></div>
+    <div><dt>Overrides at pipeline creation</dt><dd><code>StateOverride</code> replaces any part of a pass's state, so a material system or a shadow pass picks blend modes and depth bias without touching the shader.</dd></div>
+    <div><dt>Parameters by name</dt><dd><code>ParamWriter</code> fills a parameter block by field name with each target's layout rules. <code>[UIRange]</code>, <code>[UIColor]</code> and the other annotations reach the package for your editor.</dd></div>
+    <div><dt>Hot reload</dt><dd><code>sfx::Reloader</code> watches the source and its imports, recooks on a worker thread, and keeps the last good package when a cook fails.</dd></div>
+    <div><dt>Mistakes fail at cook time</dt><dd>An unknown attribute, conflicting state or a pass with a missing stage stops the cook with a file and line.</dd></div>
+    <div><dt>Slang stays in the cooker</dt><dd>The package reader and the backends link the graphics API and nothing from Slang.</dd></div>
+  </dl>
+</section>
+
+<section class="split">
+  <h2>Use it</h2>
+  <div class="steps">
+    <div class="step">
+      <h3>Pull it in with CMake</h3>
+      <p>You need CMake 3.24+ and a C++20 compiler. CMake downloads the pinned Slang release (2026.17) unless you point <code>SLANG_ROOT</code> at your own SDK.</p>
+<pre class="block"><span class="k">include</span>(FetchContent)
+<span class="k">set</span>(SFX_BUILD_TESTS OFF)
+<span class="k">FetchContent_Declare</span>(slang_effects
+    GIT_REPOSITORY <span class="s">https://github.com/bagobor/slang-effects.git</span>
+    GIT_TAG        <span class="s">v0.1.0</span>)
+<span class="k">FetchContent_MakeAvailable</span>(slang_effects)
+
+<span class="k">target_link_libraries</span>(my_renderer PRIVATE sfx::vk)</pre>
+    </div>
+    <div class="step">
+      <h3>Cook the effect at build time</h3>
+      <p><code>--depfile</code> lists every file the cook read, so a change to an imported module recooks the package.</p>
+<pre class="block">sfxc shaders/effect.slang -o effect.sfxpkg --depfile effect.d</pre>
+    </div>
+    <div class="step">
+      <h3>Build a pipeline and fill parameters</h3>
+      <p>The backend reads layouts and state from the package. You supply formats and your vertex layout.</p>
+<pre class="block"><span class="k">auto</span> pkg = sfx::Package::load(<span class="s">"effect.sfxpkg"</span>, &amp;error);
+sfx::vk::Effect effect(device, std::move(*pkg));
+<span class="k">const</span> sfx::PassRec* lit = effect.pass(<span class="s">"lit"</span>);
+
+sfx::vk::PipelineDesc desc;
+desc.colorFormats     = {&amp;color, 1};
+desc.depthFormat      = VK_FORMAT_D32_SFLOAT;
+desc.vertexBindings   = {&amp;binding, 1};
+desc.vertexAttributes = attributes;
+VkPipeline pipeline = effect.graphicsPipeline(*lit, desc);
+
+sfx::ParamWriter params(effect.package(), *effect.package().findBlock(<span class="s">"material"</span>));
+params.set(<span class="s">"glow"</span>, 1.5f);
+params.set(<span class="s">"tint"</span>, {1.0f, 0.8f, 0.6f, 1.0f});
+<span class="c">// Upload params.bytes() to the material block's uniform buffer.</span></pre>
+    </div>
+  </div>
+</section>
+
+<section class="split">
+  <h2>Platforms</h2>
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th>Platform</th><th>Toolchain in CI</th><th>Backends</th><th>Tested</th></tr></thead>
+      <tbody>
+        <tr><td>Linux</td><td>GCC</td><td>Vulkan</td><td>CI builds and runs the unit tests</td></tr>
+        <tr><td>macOS</td><td>Apple Clang</td><td>Vulkan (MoltenVK), Metal 3</td><td>CI builds and runs the unit tests. The Vulkan and Metal render tests pass on an Apple M5, run by hand</td></tr>
+        <tr><td>Windows</td><td>MSVC</td><td>Vulkan</td><td>CI builds and runs the unit tests</td></tr>
+        <tr><td>Web</td><td>Emscripten</td><td>WebGPU</td><td>vulkan-shadow-demo's web build runs it in headless Chrome</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <div class="check">
+    <div>
+      <h2>Run the WGSL check in your browser</h2>
+      <p>CI cooks every test effect with <code style="background:transparent;color:#fff">sfxc</code> and puts the result in one page. Your browser compiles each WGSL module, builds each pass's pipeline from the package alone, draws a test scene and compares it pixel by pixel with the reference picture. You need a browser with WebGPU.</p>
+    </div>
+    <a class="btn" href="check/">Open the check page</a>
+  </div>
+</section>
+
+<section class="split">
+  <h2>Used by</h2>
+  <ul class="users">
+    <li><a href="https://github.com/bagobor/vsd-render">vsd-render</a>: a Vulkan renderer with point-light shadows, transparency, frosted glass, HDR and depth of field. Its shaders are one slang-effects module, and <code>sfx::vk</code> makes its pipelines.</li>
+    <li><a href="https://github.com/bagobor/vulkan-shadow-demo">vulkan-shadow-demo</a>: the demo for vsd-render. Its <a href="https://bagobor.github.io/vulkan-shadow-demo/">web version</a> runs on <code>sfx_wgpu</code>.</li>
+    <li><a href="https://github.com/bagobor/fxforge">fxforge</a>: a game effects editor. It renders through <code>sfx::vk</code> and reloads its shaders with <code>sfx::reload</code> while you edit.</li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <p>slang-effects is a separate project from Slang, with its own maintainers. Until 1.0, a minor release may change the package format or the C++ API, and its release notes will say so.</p>
+  <p>Licensed under <a href="https://github.com/bagobor/slang-effects/blob/main/LICENSE-MIT">MIT</a> or <a href="https://github.com/bagobor/slang-effects/blob/main/LICENSE-APACHE">Apache 2.0</a>, at your option.</p>
+</footer>
+</div>
+
+<script>
+// Each entry: the source line(s) it marks, a note, and the package excerpt
+// (from `sfxc tests/fixtures/basic.slang --json -`, package format 3).
+const ITEMS = {
+  passes: {
+    note: "Two <code>[Pass]</code> attributes put <code>litVS</code> in two techniques. The shadow pass has no fragment stage, so it writes depth only and has no color targets.",
+    json: `"techniques": [
+  { "name": "lit", "passes": [{ "name": "main",
+      "stages": [ <hl>{ "stage": "vertex", "entryPoint": "litVS" }</hl>,
+                  { "stage": "fragment", "entryPoint": "litPS" } ],
+      "colorTargets": 1 }] },
+  { "name": "shadow", "passes": [{ "name": "main",
+      "stages": [ <hl>{ "stage": "vertex", "entryPoint": "litVS" }</hl> ],
+      "colorTargets": <hl>0</hl> }] }
+]
+<c>// each stage is listed once per target: spirv, metal, wgsl</c>`
+  },
+  blend: {
+    note: "<code>BlendPreset.Premultiplied</code> expands to full blend factors for color target 0. <code>stated</code> records that the shader set it, so an override knows what it replaces.",
+    json: `"state": {
+  "targets": [{
+    <hl>"blend": true,
+    "srcColor": "One",   "dstColor": "OneMinusSrcAlpha", "colorOp": "Add",
+    "srcAlpha": "One",   "dstAlpha": "OneMinusSrcAlpha", "alphaOp": "Add",</hl>
+    "writeMask": 15
+  }],
+  "stated": [ <hl>"blend0"</hl>, "depth", "cull" ]
+}`
+  },
+  depth: {
+    note: "<code>[Depth(DepthTest.LessEqual, false)]</code> tests depth and leaves the depth buffer unwritten, as a transparent pass wants.",
+    json: `"state": {
+  <hl>"depthTest": true,
+  "depthCompare": "LessEqual",
+  "depthWrite": false,</hl>
+  "stated": [ "blend0", <hl>"depth"</hl>, "cull" ]
+}`
+  },
+  cull: {
+    note: "Culling off for this pass. Front face and topology keep their defaults because the shader did not state them.",
+    json: `"state": {
+  <hl>"cull": "None",</hl>
+  "frontFace": "CounterClockwise",
+  "topology": "TriangleList",
+  "stated": [ "blend0", "depth", <hl>"cull"</hl> ]
+}`
+  },
+  position: {
+    note: "Reflection gives each vertex input a semantic, a location and a format. <code>sfx::vk</code> matches them to your <code>VertexAttribute</code> list by semantic.",
+    json: `"vertexInputs": [
+  <hl>{ "name": "v.position", "semantic": "POSITION", "semanticIndex": 0,
+    "location": 0, "type": "float32", "components": 3 }</hl>,
+  { "name": "v.normal",   "semantic": "NORMAL",   "location": 1, ... },
+  { "name": "v.uv",       "semantic": "TEXCOORD", "location": 2, ... }
+]`
+  },
+  glow: {
+    note: "UI annotations ride along with the field, so an editor draws a slider named Glow from 0 to 4. <code>ParamWriter</code> writes <code>glow</code> by name at its offset.",
+    json: `{ "name": "glow", "type": "float32", "offset": 0, "size": 4,
+  "metal": { "offset": 0, "size": 4 },
+  "wgsl":  { "offset": 0, "size": 4 },
+  <hl>"annotations": [
+    { "kind": "UIRange", "min": 0, "max": 4 },
+    { "kind": "UIName",  "text": "Glow" }
+  ]</hl> }`
+  },
+  camera: {
+    note: "Targets lay out the same struct differently. Metal pads a <code>float3</code> to 16 bytes, which pushes <code>time</code> to offset 80 and the block to 96 bytes. The package records each layout, and <code>ParamWriter</code> follows the one you build for.",
+    json: `{ "name": "frame", "size": 80,
+  <hl>"metal": { "buffer": 0, "size": 96 }</hl>,
+  "wgsl":  { "binding": [0, 0], "size": 80 },
+  "fields": [
+    { "name": "cameraPos", "offset": 64, "size": 12,
+      <hl>"metal": { "offset": 64, "size": 16 }</hl>,
+      "wgsl":  { "offset": 64, "size": 12 } },
+    { "name": "time", "offset": 76,
+      <hl>"metal": { "offset": 80 }</hl>, "wgsl": { "offset": 76 } }
+  ] }`
+  },
+  texture: {
+    note: "One texture, three addresses: a Vulkan set and binding, an offset in the Metal argument buffer, and a WebGPU group, binding and type for the bind group layout.",
+    json: `{ "name": "material.baseColor", "kind": "SampledTexture",
+  "stages": "fragment", "block": "material",
+  <hl>"set": 1, "binding": 1,
+  "metal": { "offset": 40 },
+  "wgsl":  { "binding": [1, 1], "type": "texture_2d<f32>" }</hl> }`
+  }
+};
+
+// Source, one entry per line: [text] or [text, item key].
+const SRC = [
+  ["<k>import</k> sfx;"],
+  [""],
+  ["<k>struct</k> Frame    { float4x4 viewProj;"],
+  ["                  float3   cameraPos;", "camera"],
+  ["                  float    time; };"],
+  ["<k>struct</k> Material"],
+  ["{"],
+  ["    [UIRange(0.0, 4.0)] [UIName(\"Glow\")] float glow;", "glow"],
+  ["    [UIColor] [UIGroup(\"Surface\")]       float4 tint;"],
+  ["    Texture2D    baseColor;", "texture"],
+  ["    SamplerState linearSampler;"],
+  ["};"],
+  ["ParameterBlock&lt;Frame&gt;    frame;"],
+  ["ParameterBlock&lt;Material&gt; material;"],
+  [""],
+  ["<k>struct</k> VIn { float3 position : POSITION;", "position"],
+  ["             float3 normal   : NORMAL;"],
+  ["             float2 uv       : TEXCOORD0; };"],
+  [""],
+  ["[shader(\"vertex\")] [Pass(\"lit\")] [Pass(\"shadow\")]", "passes"],
+  ["VOut litVS(VIn v) { <c>...</c> }"],
+  [""],
+  ["[shader(\"fragment\")] [Pass(\"lit\")]"],
+  ["[Blend(BlendPreset.Premultiplied)]", "blend"],
+  ["[Depth(DepthTest.LessEqual, false)]", "depth"],
+  ["[Cull(CullMode.None)]", "cull"],
+  ["float4 litPS(VOut i) : SV_Target { <c>...</c> }"],
+];
+
+const tags = s => s.replace(/<k>/g, '<span class="k">').replace(/<c>/g, '<span class="c">').replace(/<\/[kc]>/g, "</span>");
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function renderJson(text) {
+  // Escape, then turn the <hl>/<c> markers back into spans and colour keys.
+  let h = esc(text)
+    .replace(/&lt;hl&gt;/g, '<span class="hl">').replace(/&lt;\/hl&gt;/g, "</span>")
+    .replace(/&lt;c&gt;/g, '<span class="c" style="color:#7b8292">').replace(/&lt;\/c&gt;/g, "</span>");
+  return h.replace(/"([A-Za-z0-9_.]+)":/g, '<span class="key">"$1"</span>:');
+}
+
+const srcEl = document.getElementById("src");
+const buttons = [];
+srcEl.innerHTML = SRC.map(([text, key]) => key
+  ? `<button class="ln" type="button" data-key="${key}" aria-pressed="false">${tags(text)}</button>`
+  : `<span class="ln">${tags(text) || " "}</span>`).join("");
+srcEl.querySelectorAll("button.ln").forEach(b => {
+  buttons.push(b);
+  b.addEventListener("click", () => select(b.dataset.key));
+});
+
+function select(key) {
+  const item = ITEMS[key];
+  document.getElementById("note").innerHTML = item.note;
+  document.getElementById("json").innerHTML = renderJson(item.json);
+  buttons.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.key === key)));
+}
+select("blend");
+</script>
+</body>
+</html>
