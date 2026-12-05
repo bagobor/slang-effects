@@ -15,24 +15,24 @@
 ![Metal](https://img.shields.io/badge/Metal_3-sfx__mtl-147EFB?logo=apple&logoColor=white)
 ![WebGPU](https://img.shields.io/badge/WebGPU-sfx__wgpu-005A9C)
 
-Render state and pass structure for [Slang](https://github.com/shader-slang/slang)
-shaders, declared as attributes in the shader source.
+Declare passes and render state for [Slang](https://github.com/shader-slang/slang)
+shaders as attributes in the shader source, and build pipelines from them at
+run time.
 
 You mark entry points with attributes such as `[Pass]`, `[Blend]` and
 `[Depth]`. The `sfxc` cooker compiles the module to SPIR-V, MSL and WGSL and
 writes one package with the code, the resource bindings, vertex inputs,
-parameter layouts and render state of every pass. At run time a small C++
+parameter layouts and render state of each pass. At run time a small C++
 library reads the package and makes Vulkan, Metal or WebGPU pipelines from it.
-The Direct3D 9 effect framework did the same job for HLSL; slang-effects keeps
-the idea and leaves its API behind.
+The Direct3D 9 effect framework did this job for HLSL.
 
-slang-effects is an independent project, not part of Slang.
+slang-effects is a separate project from Slang, with its own maintainers.
 
 ## Features
 
 - **State in the shader.** Passes, techniques, blending, color write masks,
   depth test and bias, culling, winding and topology sit next to the entry
-  points they apply to. The attributes never change the generated code.
+  points they apply to. The attributes leave the generated code as Slang emits it.
 - **One package for three APIs.** A package holds SPIR-V, MSL and WGSL with
   bindings matched across targets, plus WebGPU bind group layouts and Metal
   argument buffer layouts.
@@ -46,11 +46,11 @@ slang-effects is an independent project, not part of Slang.
   bytes by field name, using each target's layout rules. UI annotations
   (`[UIRange]`, `[UIName]`, `[UIColor]`, `[UIGroup]`, `[UIHidden]`) reach the
   package for editors.
-- **Hot reload.** `sfx::Reloader` watches the source and every file it
+- **Hot reload.** `sfx::Reloader` watches the source and the files it
   imports, recooks on a worker thread, and keeps the last good package when a
   cook fails.
-- **No Slang at run time.** Only the cooker links Slang. The package reader
-  and the backends depend on the graphics API alone.
+- **Slang in the cooker only.** The package reader and the backends link the
+  graphics API and nothing from Slang.
 
 ## Example
 
@@ -120,8 +120,8 @@ params.set("tint", {1.0f, 0.8f, 0.6f, 1.0f});
 // Upload params.bytes() to the material block's uniform buffer.
 ```
 
-`effect.setLayout(set)` returns the descriptor set layouts, shared by every
-pass of the package, and `effect.layout(*lit)` the pipeline layout and push
+`effect.setLayout(set)` returns the descriptor set layouts, which all passes
+of the package share, and `effect.layout(*lit)` the pipeline layout and push
 constant range.
 
 ## Getting started
@@ -136,8 +136,8 @@ constant range.
 
 CMake downloads the pinned Slang release (2026.17, cache variable
 `SLANG_VERSION`) for the host unless you set `SLANG_ROOT`, as a CMake or
-environment variable, to an SDK with `include/slang.h`. Only the macOS arm64
-download is checked against a SHA-256; CMake warns about the others.
+environment variable, to an SDK with `include/slang.h`. CMake checks the macOS
+arm64 download against a SHA-256 and warns that the others go unverified.
 
 ### Build and test
 
@@ -226,7 +226,7 @@ warning.
 | Platform | Toolchain in CI | Backends | Tested |
 |---|---|---|---|
 | Linux | GCC | Vulkan | CI: build and unit tests |
-| macOS | Apple Clang | Vulkan (MoltenVK), Metal | CI: build and unit tests. Vulkan and Metal render tests run locally (Apple M5, v0.1.0) |
+| macOS | Apple Clang | Vulkan (MoltenVK), Metal | CI: build and unit tests. Vulkan and Metal render tests pass on an Apple M5 (v0.1.0), run by hand |
 | Windows | MSVC | Vulkan | CI: build and unit tests |
 | Web | Emscripten | WebGPU | Through vulkan-shadow-demo's web build in headless Chrome |
 
@@ -252,7 +252,7 @@ python3 -m http.server 8740 -d build/webgpu   # then open http://localhost:8740
   renders through `sfx::vk` and reloads its shaders in the editor with
   `sfx::reload`.
 
-Using slang-effects in a public project? Open a pull request to add it here.
+To list your public project here, open a pull request.
 
 ## Repository layout
 
@@ -274,8 +274,8 @@ Using slang-effects in a public project? Open a pull request to add it here.
 [docs/DESIGN.md](docs/DESIGN.md) covers the authoring model, the cooker, the
 package format, the runtime, and how each milestone was built and checked.
 
-The project is young. Until 1.0, a minor release may change the package
-format (version 3 in 0.1.0) or the C++ API; the release notes will say when.
+Until 1.0, a minor release may change the package format (version 3 in 0.1.0)
+or the C++ API, and its release notes will say so.
 There are no `install()` rules yet, so use FetchContent or `add_subdirectory`.
 
 ## License
