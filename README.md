@@ -16,15 +16,9 @@ float4 litPS(VOut v) : SV_Target { ... }
 
 This is not an official Slang project. It builds on the
 [Slang](https://github.com/shader-slang/slang) compiler and is at an early
-stage. [docs/DESIGN.md](docs/DESIGN.md) has the design and the milestones.
-
-| Milestone | Status |
-|---|---|
-| M1 | Done. `sfx_cook` and the `sfxc` cooker, the `SFXP` package, JSON dump, SPIR-V. |
-| M2 | Done. `sfx` runtime (`ParamWriter`, `StateOverride`) and `sfx_vk`; headless Vulkan render test under validation. |
-| M3 | Done (§10.3). MSL and `sfx_mtl` (argument buffers); headless Metal render test under API validation. |
-| M4 | Done. WGSL with WebGPU bind group layouts in the package (§10.5). vsd-render's Vulkan renderer runs on `sfx::vk` with byte-identical captures (§10.6). The demo's web build runs on `sfx_wgpu`, also byte-identical (§10.7). |
-| M5 | Done. Hot reload: `sfx::Reloader` in `sfx_reload` recooks on save and keeps the last good package (§10.9). fxforge cooks its shaders into packages and reloads them in its editor (§10.10). |
+stage. A package holds SPIR-V, MSL and WGSL. `sfx_vk`, `sfx_mtl` and
+`sfx_wgpu` build pipelines from it, and `sfx_reload` recooks it when you save
+the source. [docs/DESIGN.md](docs/DESIGN.md) has the design and the milestones.
 
 ## Build
 
