@@ -10,8 +10,9 @@
 //
 // The attributes never change generated code. The cooker (sfxc) reads them
 // through Slang's reflection API and stores them in the package. Arguments are
-// positional. Values here must stay in step with include/sfx/package.h and
-// src/cook/attributes.cpp.
+// positional. Values here must stay in step with include/sfx/package.h,
+// src/cook/cook.cpp (pass and state attributes) and src/cook/reflect.cpp
+// (UI annotations).
 module sfx;
 
 // ------------------------------------------------------------------ enums
