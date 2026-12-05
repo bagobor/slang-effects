@@ -116,9 +116,15 @@ th { font-weight: 700; }
 td:first-child { font-weight: 500; white-space: nowrap; }
 .table-scroll { overflow-x: auto; }
 
-ul.users { list-style: none; padding: 0; margin: 0; display: grid; gap: 18px; }
-ul.users li { max-width: 72ch; color: var(--graphite); }
-ul.users a { font-weight: 700; }
+ul.users { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 28px; }
+ul.users li { color: var(--graphite); }
+ul.users .shot { display: block; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; border: 1px solid var(--rule); background: var(--ink); margin-bottom: 14px; }
+ul.users .shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+ul.users .shot:hover { border-color: var(--violet); }
+ul.users h3 a { color: var(--ink); text-decoration: none; }
+ul.users h3 a:hover { color: var(--violet); }
+ul.users p { margin: 0; font-size: 15.5px; }
+@media (max-width: 860px) { ul.users { grid-template-columns: 1fr; max-width: 560px; } }
 
 .check { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: center; background: var(--violet); color: #fff; border-radius: 10px; padding: 30px 32px; }
 .check h2 { margin: 0 0 8px; font-size: 28px; }
@@ -149,9 +155,9 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
 
 <main>
 <div class="hero">
-  <h1><span class="attr">[Blend] [Depth] [Pass]</span>Render state lives in the shader.</h1>
+  <h1><span class="attr">[Blend] [Depth] [Pass]</span>Put render state in the shader.</h1>
   <p class="lede">Mark <a href="https://github.com/shader-slang/slang">Slang</a> entry points with attributes such as <code>[Pass]</code>, <code>[Blend]</code> and <code>[Depth]</code>. The <code>sfxc</code> cooker writes <strong>one package with SPIR-V, MSL and WGSL</strong>, plus the bindings, vertex inputs, parameter layouts and render state of each pass. A small C++ library builds Vulkan, Metal or WebGPU pipelines from it.</p>
-  <p class="lede">The Direct3D 9 effect framework did this job for HLSL. slang-effects keeps the idea and drops that API.</p>
+  <p class="lede">If you wrote Direct3D 9 effect files for HLSL, you know the idea. slang-effects brings it to Slang on Vulkan, Metal and WebGPU, with a new API.</p>
   <div class="cta">
     <a class="btn primary" href="https://github.com/bagobor/slang-effects#getting-started">Get started</a>
     <a class="btn" href="https://github.com/bagobor/slang-effects">Source on GitHub</a>
@@ -178,14 +184,14 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
 <section class="split">
   <h2>What you get</h2>
   <dl class="features">
-    <div><dt>State next to the code</dt><dd>Passes, techniques, blending, color write masks, depth test and bias, culling, winding and topology sit on the entry points they apply to. Slang emits the generated code as it would without them.</dd></div>
-    <div><dt>One package, three APIs</dt><dd>SPIR-V, MSL and WGSL with bindings matched across targets, plus WebGPU bind group layouts and Metal argument buffer layouts. Your application rewrites no generated code.</dd></div>
+    <div><dt>State next to the code</dt><dd>Passes, techniques, blending, color write masks, depth test and bias, culling, winding and topology sit on the entry points they apply to. Slang generates the same code with or without the attributes.</dd></div>
+    <div><dt>One package, three APIs</dt><dd>SPIR-V, MSL and WGSL with bindings matched across targets, plus WebGPU bind group layouts and Metal argument buffer layouts. You load the generated code as it is.</dd></div>
     <div><dt>Thin backends</dt><dd><code>sfx_vk</code>, <code>sfx_mtl</code> and <code>sfx_wgpu</code> make binding layouts, shader modules and pipelines. You keep your buffers, textures and command recording.</dd></div>
-    <div><dt>Overrides at pipeline creation</dt><dd><code>StateOverride</code> replaces any part of a pass's state, so a material system or a shadow pass picks blend modes and depth bias without touching the shader.</dd></div>
-    <div><dt>Parameters by name</dt><dd><code>ParamWriter</code> fills a parameter block by field name with each target's layout rules. <code>[UIRange]</code>, <code>[UIColor]</code> and the other annotations reach the package for your editor.</dd></div>
+    <div><dt>Overrides at pipeline creation</dt><dd><code>StateOverride</code> replaces any part of a pass's state, so your material system or shadow pass can pick blend modes and depth bias with the shader left as it is.</dd></div>
+    <div><dt>Parameters by name</dt><dd><code>ParamWriter</code> fills a parameter block by field name with each target's layout rules. <code>[UIRange]</code>, <code>[UIColor]</code> and the other annotations go into the package, where your editor reads them.</dd></div>
     <div><dt>Hot reload</dt><dd><code>sfx::Reloader</code> watches the source and its imports, recooks on a worker thread, and keeps the last good package when a cook fails.</dd></div>
-    <div><dt>Mistakes fail at cook time</dt><dd>An unknown attribute, conflicting state or a pass with a missing stage stops the cook with a file and line.</dd></div>
-    <div><dt>Slang stays in the cooker</dt><dd>The package reader and the backends link the graphics API and nothing from Slang.</dd></div>
+    <div><dt>Errors at cook time</dt><dd><code>sfxc</code> stops with a file and line when it finds an unknown attribute, conflicting state or a pass with a missing stage.</dd></div>
+    <div><dt>Slang in the cooker only</dt><dd>Your shipped application links the package reader and a backend, which need the graphics API and no Slang libraries.</dd></div>
   </dl>
 </section>
 
@@ -206,7 +212,7 @@ footer p { margin: 0 0 8px; max-width: 80ch; }
     </div>
     <div class="step">
       <h3>Cook the effect at build time</h3>
-      <p><code>--depfile</code> lists every file the cook read, so a change to an imported module recooks the package.</p>
+      <p><code>--depfile</code> lists every file the cook read, so your build recooks the package when you edit an imported module.</p>
 <pre class="block">sfxc shaders/effect.slang -o effect.sfxpkg --depfile effect.d</pre>
     </div>
     <div class="step">
@@ -250,18 +256,30 @@ params.set(<span class="s">"tint"</span>, {1.0f, 0.8f, 0.6f, 1.0f});
   <div class="check">
     <div>
       <h2>Run the WGSL check in your browser</h2>
-      <p>CI cooks every test effect with <code style="background:transparent;color:#fff">sfxc</code> and puts the result in one page. Your browser compiles each WGSL module, builds each pass's pipeline from the package alone, draws a test scene and compares it pixel by pixel with the reference picture. You need a browser with WebGPU.</p>
+      <p>CI cooks every test effect with <code style="background:transparent;color:#fff">sfxc</code> and puts the result in one page. Your browser compiles each WGSL module, builds each pass's pipeline from the package alone, draws a test scene and compares it pixel by pixel with the reference picture. Open it in a browser with WebGPU.</p>
     </div>
     <a class="btn" href="check/">Open the check page</a>
   </div>
 </section>
 
-<section class="split">
+<section>
   <h2>Used by</h2>
   <ul class="users">
-    <li><a href="https://github.com/bagobor/vsd-render">vsd-render</a>: a Vulkan renderer with point-light shadows, transparency, frosted glass, HDR and depth of field. Its shaders are one slang-effects module, and <code>sfx::vk</code> makes its pipelines.</li>
-    <li><a href="https://github.com/bagobor/vulkan-shadow-demo">vulkan-shadow-demo</a>: the demo for vsd-render. Its <a href="https://bagobor.github.io/vulkan-shadow-demo/">web version</a> runs on <code>sfx_wgpu</code>.</li>
-    <li><a href="https://github.com/bagobor/fxforge">fxforge</a>: a game effects editor. It renders through <code>sfx::vk</code> and reloads its shaders with <code>sfx::reload</code> while you edit.</li>
+    <li>
+      <a class="shot" href="https://github.com/bagobor/vsd-render"><img src="img/vsd-render.jpg" width="960" height="540" loading="lazy" alt="vsd-render mesh viewer: a checkered torus and a sphere casting soft shadows, seen through a frosted glass panel"></a>
+      <h3><a href="https://github.com/bagobor/vsd-render">vsd-render</a></h3>
+      <p>A Vulkan renderer with point-light shadows, transparency, frosted glass, HDR and depth of field. Its shaders are one slang-effects module, and <code>sfx::vk</code> makes its pipelines.</p>
+    </li>
+    <li>
+      <a class="shot" href="https://bagobor.github.io/vulkan-shadow-demo/"><img src="img/vulkan-shadow-demo.jpg" width="960" height="540" loading="lazy" alt="vulkan-shadow-demo rendering the Sponza atrium with its red, green and blue curtains"></a>
+      <h3><a href="https://github.com/bagobor/vulkan-shadow-demo">vulkan-shadow-demo</a></h3>
+      <p>The demo for vsd-render. Its <a href="https://bagobor.github.io/vulkan-shadow-demo/">web version</a> runs in your browser on <code>sfx_wgpu</code>.</p>
+    </li>
+    <li>
+      <a class="shot" href="https://github.com/bagobor/fxforge"><img src="img/fxforge.jpg" width="1200" height="675" loading="lazy" alt="fxforge editor: two fire fountains in the viewport above the timeline of its tracks"></a>
+      <h3><a href="https://github.com/bagobor/fxforge">fxforge</a></h3>
+      <p>A game effects editor. It renders through <code>sfx::vk</code> and reloads its shaders with <code>sfx::reload</code> while you edit.</p>
+    </li>
   </ul>
 </section>
 </main>
@@ -290,7 +308,7 @@ const ITEMS = {
 <c>// each stage is listed once per target: spirv, metal, wgsl</c>`
   },
   blend: {
-    note: "<code>BlendPreset.Premultiplied</code> expands to full blend factors for color target 0. <code>stated</code> records that the shader set it, so an override knows what it replaces.",
+    note: "<code>BlendPreset.Premultiplied</code> expands to full blend factors for color target 0. <code>stated</code> records which state the shader set, so you can tell what an override replaces.",
     json: `"state": {
   "targets": [{
     <hl>"blend": true,
@@ -302,7 +320,7 @@ const ITEMS = {
 }`
   },
   depth: {
-    note: "<code>[Depth(DepthTest.LessEqual, false)]</code> tests depth and leaves the depth buffer unwritten, as a transparent pass wants.",
+    note: "<code>[Depth(DepthTest.LessEqual, false)]</code> turns on the depth test and turns off depth writes, the usual setup for a transparent pass.",
     json: `"state": {
   <hl>"depthTest": true,
   "depthCompare": "LessEqual",
@@ -311,7 +329,7 @@ const ITEMS = {
 }`
   },
   cull: {
-    note: "Culling off for this pass. Front face and topology keep their defaults because the shader did not state them.",
+    note: "This pass draws both faces. Front face and topology keep their defaults because the shader does not set them.",
     json: `"state": {
   <hl>"cull": "None",</hl>
   "frontFace": "CounterClockwise",
@@ -329,7 +347,7 @@ const ITEMS = {
 ]`
   },
   glow: {
-    note: "UI annotations ride along with the field, so an editor draws a slider named Glow from 0 to 4. <code>ParamWriter</code> writes <code>glow</code> by name at its offset.",
+    note: "The package keeps the UI annotations with the field, so your editor can draw a slider named Glow from 0 to 4. <code>ParamWriter</code> writes <code>glow</code> by name at its offset.",
     json: `{ "name": "glow", "type": "float32", "offset": 0, "size": 4,
   "metal": { "offset": 0, "size": 4 },
   "wgsl":  { "offset": 0, "size": 4 },
@@ -339,7 +357,7 @@ const ITEMS = {
   ]</hl> }`
   },
   camera: {
-    note: "Targets lay out the same struct differently. Metal pads a <code>float3</code> to 16 bytes, which pushes <code>time</code> to offset 80 and the block to 96 bytes. The package records each layout, and <code>ParamWriter</code> follows the one you build for.",
+    note: "Targets lay out the same struct differently. Metal pads a <code>float3</code> to 16 bytes, which pushes <code>time</code> to offset 80 and the block to 96 bytes. The package records each layout, and <code>ParamWriter</code> uses the one for your target.",
     json: `{ "name": "frame", "size": 80,
   <hl>"metal": { "buffer": 0, "size": 96 }</hl>,
   "wgsl":  { "binding": [0, 0], "size": 80 },
@@ -352,7 +370,7 @@ const ITEMS = {
   ] }`
   },
   texture: {
-    note: "One texture, three addresses: a Vulkan set and binding, an offset in the Metal argument buffer, and a WebGPU group, binding and type for the bind group layout.",
+    note: "The package gives the texture a Vulkan set and binding, an offset in the Metal argument buffer, and a WebGPU group, binding and type for the bind group layout.",
     json: `{ "name": "material.baseColor", "kind": "SampledTexture",
   "stages": "fragment", "block": "material",
   <hl>"set": 1, "binding": 1,
