@@ -14,7 +14,7 @@
 #   sfx_render_tests  headless Vulkan tests (tests + cooker + sfx_vk)
 #   sfx_mtl_tests     headless Metal tests (tests + cooker + sfx_mtl)
 cmake_minimum_required(VERSION 3.24)
-project(slang_effects LANGUAGES CXX)
+project(slang_effects VERSION 0.1.0 LANGUAGES CXX)
 
 option(SFX_BUILD_COOKER "Build the cooker and sfxc (needs the Slang SDK)" ON)
 option(SFX_BUILD_RELOAD "Build sfx_reload (with the cooker)" ON)
