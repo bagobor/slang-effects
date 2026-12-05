@@ -44,6 +44,8 @@ add_library(sfx
     src/core/wgsl.cpp)
 add_library(sfx::sfx ALIAS sfx)
 target_include_directories(sfx PUBLIC include)
+# The public headers use C++20; projects that link any sfx target get it too.
+target_compile_features(sfx PUBLIC cxx_std_20)
 target_compile_options(sfx PRIVATE ${SFX_WARNINGS})
 
 # ---------------------------------------------------------------- Vulkan
