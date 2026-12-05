@@ -1,0 +1,50 @@
+name: Pages
+
+# Publishes site/ and the WebGPU check page (tests/webgpu, cooked by the
+# sfxc built here) to GitHub Pages.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build sfxc
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+            -DSFX_BUILD_VK=OFF -DSFX_BUILD_MTL=OFF -DSFX_BUILD_RELOAD=OFF -DSFX_BUILD_TESTS=OFF
+          cmake --build build --target sfxc --parallel
+
+      - name: Assemble the site
+        run: |
+          mkdir -p _site
+          cp -R site/. _site/
+          python3 tests/webgpu/build_page.py build/sfxc _site/check
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
